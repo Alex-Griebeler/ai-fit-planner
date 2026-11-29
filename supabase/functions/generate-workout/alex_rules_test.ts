@@ -98,10 +98,12 @@ Deno.test("nomes de grupo do catálogo real", () => {
     ex("Bike", "Cardio", 1), ex("Abdominal", "Abdômen", 3), ex("Supino reto/Halter", "Peitoral", 3),
   ] }] });
   assertEquals(v.direct.hamstrings, 3);
-  assertEquals(v.direct.back, 3);
-  assertEquals(v.credited.biceps, 3);
+  // Remada é puxar: conta como costas mesmo classificada em cintura escapular no catálogo (que recebe o crédito).
+  assertEquals(v.direct.back, 6);
+  assertEquals(v.credited.biceps, 6);
   assertEquals(v.direct.calves, 3);
-  assertEquals(v.direct.scapular_belt, 3);
+  assertEquals(v.direct.scapular_belt, 0);
+  assertEquals(v.credited.scapular_belt, 3);
   assertEquals(v.direct.core, 3);
   assertEquals(v.direct.chest, 3);
   assertEquals(v.unknownGroups.length, 0);
@@ -370,4 +372,35 @@ Deno.test("conserto: grupo sem espaço nos exercícios recebe a alternativa indi
   assertEquals(after.blocking.length, 0, after.blocking.join("\n") + "\n" + fixed.changes.join("\n"));
   assert(fixed.changes.some((c) => c.includes("entra Leg press sentado") || c.includes("entra leg press sentado")), fixed.changes.join("\n"));
   assert(!JSON.stringify(fixed.plan.workouts.map((w: { exercises: { name: string }[] }) => w.exercises.map((e) => e.name))).toLowerCase().includes("búlgaro"));
+});
+
+Deno.test("iniciante: búlgaro trava e o conserto troca por leg press", () => {
+  const ctx = { ...repairCtx, experienceLevel: "beginner" };
+  const day = () => ({ name: "Inferiores", warmup: { duration: "3 min" }, exercises: [ex("Agachamento", "Quadríceps", 3), ex("Agachamento búlgaro", "Quadríceps", 3), ex("Stiff", "Posterior de coxa", 3), ex("Mesa flexora", "Posterior de coxa", 2)] });
+  const plan = { workouts: [day(), day()] };
+  const before = checkAlexRules(plan, ctx);
+  assert(before.blocking.some((b) => b.startsWith("Iniciante não faz búlgaro")), before.blocking.join("\n"));
+  const fixed = repairAlexPlan(plan, ctx);
+  const after = checkAlexRules(fixed.plan, ctx);
+  assert(!after.blocking.some((b) => b.startsWith("Iniciante não faz búlgaro")), after.blocking.join("\n"));
+  assert(fixed.changes.some((c) => c.toLowerCase().includes("leg press inclinado (iniciante)")), fixed.changes.join("\n"));
+});
+
+Deno.test("conserto: caso real 3.8-flash rápido (remada em cintura escapular, 1 exercício de quadríceps por dia, core 8)", () => {
+  const groups: [string, string][] = [
+    ["puxada", "Costas"], ["remada fechada", "Costas"], ["remada aberta", "Cintura Escapular"], ["supino", "Peito"], ["supino 30", "Peito"],
+    ["abdominal", "Core"], ["agachamento", "Quadríceps"], ["leg press inclinado", "Quadríceps"], ["cadeira extensora", "Quadríceps"],
+    ["agachamento búlgaro", "Quadríceps"], ["stiff", "Posteriores de Coxa"], ["stiff com halter", "Posteriores de Coxa"], ["mesa flexora", "Posteriores de Coxa"],
+    ["cadeira flexora simultânea", "Posteriores de Coxa"], ["panturrilha", "Panturrilhas"], ["elevação pélvica na máquina", "Glúteos"], ["cadeira abdutora", "Glúteos"],
+  ];
+  const ctx = { ...repairCtx, catalogNames: new Set(groups.map((g) => g[0])), catalogGroups: new Map(groups), catalogOriginalNames: new Map(groups.map((g) => [g[0], g[0]] as [string, string])) };
+  const plan = { workouts: [
+    { name: "Superiores A", warmup: { duration: "3 min" }, exercises: [ex("Puxada", "Costas", 3), ex("Supino", "Peito", 3), ex("Supino 30", "Peito", 2), ex("Remada aberta", "Cintura Escapular", 3), ex("Abdominal", "Core", 3, "12-15")] },
+    { name: "Inferiores A", warmup: { duration: "3 min" }, exercises: [ex("Agachamento", "Quadríceps", 4), ex("Stiff", "Posterior de coxa", 3), ex("Mesa flexora", "Posterior de coxa", 2), ex("Elevação pélvica na máquina", "Glúteos", 2), ex("Panturrilha", "Panturrilhas", 3, "12-15"), ex("Abdominal", "Core", 1, "12-15")] },
+    { name: "Superiores B", warmup: { duration: "3 min" }, exercises: [ex("Remada fechada", "Costas", 3), ex("Supino", "Peito", 3), ex("Supino 30", "Peito", 2), ex("Remada aberta", "Cintura Escapular", 3), ex("Abdominal", "Core", 3, "12-15")] },
+    { name: "Inferiores B", warmup: { duration: "3 min" }, exercises: [ex("Leg press inclinado", "Quadríceps", 4), ex("Stiff com halter", "Posterior de coxa", 3), ex("Cadeira flexora simultânea", "Posterior de coxa", 2), ex("Cadeira abdutora", "Glúteos", 3), ex("Panturrilha", "Panturrilhas", 3, "12-15"), ex("Abdominal", "Core", 1, "12-15")] },
+  ] };
+  const fixed = repairAlexPlan(plan, ctx);
+  const after = checkAlexRules(fixed.plan, ctx);
+  assertEquals(after.blocking.length, 0, after.blocking.join("\n") + "\n--\n" + fixed.changes.join("\n"));
 });

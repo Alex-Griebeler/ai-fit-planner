@@ -70,6 +70,14 @@ export function normalizeMuscle(group: string | null | undefined): MuscleKey | n
  * que o exercício trabalha de forma importante. Só os exercícios listados pelo Alex dão crédito.
  * O crédito completa o mínimo, não substitui (exceto glúteo).
  */
+/** Grupo que vale na contagem. Remada é puxar: conta como costas mesmo quando o catálogo
+ *  a classifica em cintura escapular (a cintura escapular recebe o crédito). */
+export function effectiveGroup(name: unknown, groupName: string | null | undefined): MuscleKey | null {
+  const main = normalizeMuscle(groupName);
+  if (main === "scapular_belt" && stripAccents(String(name ?? "")).includes("remada")) return "back";
+  return main;
+}
+
 export function creditsFor(name: string, main: MuscleKey): MuscleKey[] {
   const n = stripAccents(name);
   const credits: MuscleKey[] = [];
@@ -121,7 +129,7 @@ export function countVolumeWithCredits(plan: any, catalogGroups?: Map<string, st
       const sets = Number(ex?.sets) || 0;
       if (sets <= 0) continue;
       const groupName = catalogGroups?.get(String(ex?.name ?? "").toLowerCase().trim()) ?? ex?.muscleGroup;
-      const main = normalizeMuscle(groupName);
+      const main = effectiveGroup(ex?.name, groupName);
       if (!main) {
         if (groupName && !IGNORED_GROUPS.has(stripAccents(String(groupName)))) {
           unknownGroups.push(String(groupName));
@@ -168,6 +176,8 @@ export const ALEX_BEGINNER_DIRECT_GLUTE_SETS = 4;
 export const ALEX_WARMUP_MAX_MINUTES_30 = 3;
 /** Nenhum exercício com mais de 4 séries na sessão: o volume se divide entre exercícios (decisão do Alex, 29/11). */
 export const ALEX_MAX_SETS_PER_EXERCISE = 4;
+// Iniciante: nada de búlgaro, afundo ou passada (instáveis e complexos).
+export const ALEX_BEGINNER_FORBIDDEN = /(bulgaro|afundo|passada|avanco)/;
 /** Conversa interna de prescrição que a aluna não deve ler nas observações nem nos avisos. */
 const INTERNAL_JARGON = /(\bcreditos?\b|volume indireto|trabalho indireto)/;
 
@@ -399,6 +409,25 @@ export function checkAlexRules(plan: any, ctx: AlexCheckContext): AlexCheckResul
     }
   }
 
+  // 14. Iniciante: exercício simples e estável, sem búlgaro nem afundo, e a mesma rotina nos dias do mesmo tipo (Alex, 29/11).
+  if (ctx.experienceLevel === "beginner") {
+    const unstable: string[] = [];
+    const byType = new Map<string, Set<string>>();
+    for (const w of plan?.workouts ?? []) {
+      const names = (w?.exercises ?? []).map((ex: { name?: string }) => String(ex?.name ?? ""));
+      for (const n of names) if (ALEX_BEGINNER_FORBIDDEN.test(stripAccents(n))) unstable.push(n);
+      const type = stripAccents(String(w?.name ?? "")).replace(/\s+[a-d]$/, "").trim();
+      const signature = names.map((n: string) => n.toLowerCase().trim()).sort().join("|");
+      if (!byType.has(type)) byType.set(type, new Set());
+      byType.get(type)!.add(signature);
+    }
+    if (unstable.length > 0) {
+      blocking.push(`Iniciante não faz búlgaro nem afundo; troque por exercício simples e estável (leg press, agachamento guiado, cadeira extensora): ${[...new Set(unstable)].slice(0, 6).join("; ")}.`);
+    }
+    const varied = [...byType.entries()].filter(([, v]) => v.size > 1).map(([k]) => k);
+    if (varied.length > 0) notes.push(`Iniciante com rotinas diferentes no mesmo tipo de dia (${varied.join(", ")}): o combinado é repetir a mesma rotina.`);
+  }
+
   if (volume.unknownGroups.length > 0) {
     notes.push(`Grupos musculares não reconhecidos na contagem: ${[...new Set(volume.unknownGroups)].join(", ")}.`);
   }
@@ -414,6 +443,13 @@ export function checkAlexRules(plan: any, ctx: AlexCheckContext): AlexCheckResul
 //  flexora, reserva, repetições, aquecimento) é consertado aqui, sem nova geração.
 //  Não inventa exercício: só usa nomes do catálogo filtrado da aluna.
 // ═══════════════════════════════════════════════════════════════════════════════
+// Ordem de preferência quando o conserto escolhe sozinho um exercício: máquina e cabo antes de peso livre.
+function machineRank(plain: string): number {
+  if (/(maquina|leg press|cadeira|mesa|hack|smith)/.test(plain)) return 0;
+  if (/(polia|cabo|cross|puxada|remada sentad)/.test(plain)) return 1;
+  return 2;
+}
+
 export interface AlexRepairResult {
   // deno-lint-ignore no-explicit-any
   plan: any;
@@ -431,7 +467,7 @@ export function repairAlexPlan(inputPlan: any, ctx: AlexCheckContext): AlexRepai
   const beginner = ctx.experienceLevel === "beginner";
   const key = (name: unknown) => String(name ?? "").toLowerCase().trim();
   // deno-lint-ignore no-explicit-any
-  const groupOf = (ex: any): MuscleKey | null => normalizeMuscle(ctx.catalogGroups?.get(key(ex?.name)) ?? ex?.muscleGroup);
+  const groupOf = (ex: any): MuscleKey | null => effectiveGroup(ex?.name, ctx.catalogGroups?.get(key(ex?.name)) ?? ex?.muscleGroup);
   // deno-lint-ignore no-explicit-any
   const setsOf = (ex: any) => Number(ex?.sets) || 0;
   // deno-lint-ignore no-explicit-any
@@ -440,10 +476,32 @@ export function repairAlexPlan(inputPlan: any, ctx: AlexCheckContext): AlexRepai
     lower,
     plain: stripAccents(lower),
     name: ctx.catalogOriginalNames?.get(lower) ?? lower,
-    group: normalizeMuscle(ctx.catalogGroups?.get(lower)),
+    group: effectiveGroup(lower, ctx.catalogGroups?.get(lower)),
     groupLabel: ctx.catalogGroups?.get(lower),
     equipment: ctx.catalogEquipment?.get(lower),
   }));
+
+  // A0. Iniciante: búlgaro/afundo vira exercício estável do mesmo grupo (leg press primeiro).
+  if (beginner) {
+    for (const w of workouts) {
+      // deno-lint-ignore no-explicit-any
+      const exs: any[] = w?.exercises ?? [];
+      for (const ex of exs) {
+        if (!ALEX_BEGINNER_FORBIDDEN.test(stripAccents(key(ex?.name)))) continue;
+        const g = groupOf(ex);
+        const used = new Set(exs.map((e) => key(e?.name)));
+        const options = catalogEntries.filter((c) => c.group === g && !used.has(c.lower) && !ALEX_BEGINNER_FORBIDDEN.test(c.plain) && !/unilat/.test(c.plain));
+        const pick = options.find((c) => c.plain.includes("leg press")) ?? options.find((c) => /(maquina|smith|cadeira|guiado)/.test(c.plain)) ?? options[0];
+        if (!pick) continue;
+        changes.push(`${w.name}: ${ex.name} → ${pick.name} (iniciante)`);
+        ex.name = pick.name;
+        if (pick.groupLabel) ex.muscleGroup = pick.groupLabel;
+        if (pick.equipment) ex.equipment = pick.equipment;
+        ex.notes = "Movimento controlado, amplitude completa, sem trancar a respiração.";
+        ex.alternatives = [];
+      }
+    }
+  }
 
   // A. Limites por exercício: séries, repetições, reserva.
   for (const w of workouts) {
@@ -553,9 +611,10 @@ export function repairAlexPlan(inputPlan: any, ctx: AlexCheckContext): AlexRepai
   }
 
   // D. Mínimos diretos e puxar × empurrar.
-  for (let guard = 0; guard < 80; guard++) {
+  const stuck = new Set<MuscleKey>();
+  for (let guard = 0; guard < 120; guard++) {
     const v = count();
-    const lacking = DIRECT_GROUPS.find((g) => v.direct[g] < directMin(g, v.direct.chest));
+    const lacking = DIRECT_GROUPS.find((g) => !stuck.has(g) && v.direct[g] < directMin(g, v.direct.chest));
     if (!lacking) break;
     let done = false;
     // 1) sessão com espaço
@@ -631,7 +690,11 @@ export function repairAlexPlan(inputPlan: any, ctx: AlexCheckContext): AlexRepai
           .map((a: unknown) => key(a))
           .find((a: string) => ctx.catalogNames.has(a) && !used.has(a) && normalizeMuscle(ctx.catalogGroups?.get(a)) === lacking
             && !(beginner && /(bulgaro|afundo|unilat)/.test(stripAccents(a))));
-        if (!altName) continue;
+        const fallback = altName ? null : catalogEntries
+          .filter((c) => c.group === lacking && !used.has(c.lower) && !/unilat/.test(c.plain) && !(beginner && ALEX_BEGINNER_FORBIDDEN.test(c.plain)))
+          .sort((a, b) => machineRank(a.plain) - machineRank(b.plain))[0];
+        const chosen = altName ?? fallback?.lower;
+        if (!chosen) continue;
         const room = ctx.maxSetsPerSession - totalOf(w);
         let sets = Math.min(2, room);
         if (sets < 2) {
@@ -645,7 +708,7 @@ export function repairAlexPlan(inputPlan: any, ctx: AlexCheckContext): AlexRepai
           }
         }
         if (sets < 1) continue;
-        const entry = catalogEntries.find((c) => c.lower === altName)!;
+        const entry = catalogEntries.find((c) => c.lower === chosen)!;
         const model = same[same.length - 1];
         const position = exs.indexOf(model) + 1;
         exs.splice(position, 0, {
@@ -675,7 +738,7 @@ export function repairAlexPlan(inputPlan: any, ctx: AlexCheckContext): AlexRepai
         done = true;
       }
     }
-    if (!done) break;
+    if (!done) stuck.add(lacking);
   }
 
   // E. Glúteo abaixo de 10 com crédito.
