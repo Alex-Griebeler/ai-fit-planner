@@ -161,9 +161,8 @@ export const ALEX_MIN_WEEKLY_DIRECT_SETS_HYPERTROPHY = 58;
  * e só o core cede: core = 10 − o que falta, nunca abaixo de 6.
  */
 export const ALEX_CORE_MIN_FLOOR = 6;
-/** Sessão de 30 min (manual Time Efficient): aquecimento de 4 a 5 min. */
-export const ALEX_WARMUP_MIN_MINUTES_30 = 4;
-export const ALEX_WARMUP_MAX_MINUTES_30 = 5;
+/** Sessão de 30 min: aquecimento de no máximo 3 min (decisão do Alex, 29/11). */
+export const ALEX_WARMUP_MAX_MINUTES_30 = 3;
 
 /** Mínimo de core que cabe na semana; null = os mínimos não cabem (viram aviso). */
 export function coreMinimumFor(weeklyCapacity: number): number | null {
@@ -337,17 +336,17 @@ export function checkAlexRules(plan: any, ctx: AlexCheckContext): AlexCheckResul
     }
   }
 
-  // 9. Sessão de 30 min: aquecimento de 4 a 5 min (manual Time Efficient).
+  // 9. Sessão de 30 min: aquecimento de no máximo 3 min.
   if (ctx.sessionDuration === "30min") {
     const short: string[] = [];
     for (const w of plan?.workouts ?? []) {
       const raw = String(w?.warmup?.duration ?? "");
       const nums = (raw.match(/\d+/g) ?? []).map(Number);
-      const ok = nums.length > 0 && Math.min(...nums) >= ALEX_WARMUP_MIN_MINUTES_30 && Math.max(...nums) <= ALEX_WARMUP_MAX_MINUTES_30;
+      const ok = /min/i.test(raw) && nums.length > 0 && Math.min(...nums) >= 1 && Math.max(...nums) <= ALEX_WARMUP_MAX_MINUTES_30;
       if (!ok) short.push(`${w?.name} (${raw || "sem duração"})`);
     }
     if (short.length > 0) {
-      blocking.push(`Aquecimento de 4 a 5 min na sessão de 30 min ("duration": "4 min" ou "5 min"): ${[...new Set(short)].slice(0, 6).join("; ")}.`);
+      blocking.push(`Aquecimento de no máximo 3 min na sessão de 30 min ("duration": "3 min"): ${[...new Set(short)].slice(0, 6).join("; ")}.`);
     }
   }
 
@@ -428,11 +427,12 @@ O plano passa por uma conferência automática que REPROVA o que violar os ponto
 8. BASE EM PESO LIVRE, máquina como complemento — salvo se a aluna preferir máquinas.
 9. SESSÃO DE 30 MIN (modelo Time Efficient da Fabrik) — hipertrofia É possível; a frequência fecha o volume:
    - Aluna treinada: pode usar drop set ou myo-reps na última série de máquina/cabo (regra 5) para ganhar volume efetivo no pouco tempo.
-   - Aquecimento curto (4–5 min). Parte principal em PARES A1/A2 (superset agonista–antagonista, ex.: empurrar + puxar, joelho + quadril), descanso 60–90 s no par principal e 45–60 s nos auxiliares.
+   - Aquecimento curto (no máximo 3 min). Parte principal em PARES A1/A2 (superset agonista–antagonista, ex.: empurrar + puxar, joelho + quadril), descanso 60–90 s no par principal e 45–60 s nos auxiliares.
    - Cada sessão com pelo menos 3 padrões (agachar, dobrar o quadril, empurrar, puxar, afundo, carregar); a semana cobre os 6.
    - Priorize os grupos grandes e os exercícios que dão crédito (supino/flexão, remada/puxada, búlgaro, stiff) para fechar ombro, braço, glúteo e cintura escapular sem série isolada.
-   - Aquecimento: "duration" de 4 ou 5 min (menos que 4 reprova).
+   - Aquecimento: "duration" de no máximo 3 min (ex.: "3 min"); acima de 3 reprova.
    - Conta da semana: peito 10 + costas 12 + quadríceps 10 + posteriores 10 + core 10 + panturrilha 6 = 58 séries diretas. Glúteo, ombro, bíceps, tríceps e cintura escapular fecham por CRÉDITO, sem gastar série.
-   - Se dias × máximo de séries der de 54 a 57 (ex.: 4 dias × 14 = 56), TODOS os mínimos continuam OBRIGATÓRIOS e só o core cede: core = 10 − o que falta para 58 (com 56, core 8). Exemplo que fecha em 4 dias: superiores 2× (puxada 3, remada 3, supino 3, supino inclinado 2, core 2–3) e inferiores 2× (agachamento 3, agachamento búlgaro 2, stiff 3, flexora 2, panturrilha 3, core 1–2). Glúteo fecha 10 com stiff (6) + búlgaro (4).
+   - Com 4 dias × 15 séries = 60, TODOS os mínimos cabem e são OBRIGATÓRIOS. Exemplo que fecha em 4 dias: superiores 2× (puxada 3, remada 3, supino 3, supino inclinado 2, core 3 = 14) e inferiores 2× (agachamento 3, agachamento búlgaro 2, stiff 3, flexora 2, panturrilha 3, core 2 = 15). Glúteo fecha 10 com stiff (6) + búlgaro (4). Distribuição livre: não precisa ser 5 exercícios × 3 séries.
+   - Se dias × máximo de séries der de 54 a 57, todos os mínimos continuam obrigatórios e só o core cede: core = 10 − o que falta para 58.
    - Abaixo de 54 séries na semana, monte o maior volume que cabe no limite, distribuído na semana; o treinador revisa.
 `;

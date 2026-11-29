@@ -284,7 +284,7 @@ const GOAL_VOLUME_RANGES: Record<string, VolumeRange> = {
 // Tabela do documento técnico: Séries POR TREINO conforme duração
 // CORRIGIDO: Limites mais realistas baseados em ~2min/série (execução + descanso)
 const SESSION_SETS_PER_WORKOUT: Record<string, VolumeRange> = {
-  "30min":  { min: 10, max: 14 },  // 30min = ~12-14 séries realista
+  "30min":  { min: 10, max: 15 },  // 30min = até 15 séries em pares A1/A2 (decisão do Alex, 29/11)
   "45min":  { min: 14, max: 20 },  // 45min = ~16-20 séries realista
   "60min":  { min: 20, max: 26 },  // 60min = ~22-26 séries realista
 };
@@ -974,8 +974,8 @@ const WARMUP_STRATEGY: Record<string, WarmupStrategy> = {
     type: "specific",
     sets: 1,
     intensity: "60-70% da carga do primeiro exercício",
-    timeMinutes: 4,
-    description: "4 a 5 min: mobilidade rápida das articulações do dia + 1 série leve do primeiro exercício (60-70% carga)"
+    timeMinutes: 3,
+    description: "no máximo 3 min: 1 série leve do primeiro exercício (60-70% carga)"
   },
   "45min": {
     type: "specific", 
@@ -1030,7 +1030,7 @@ function calculateDensityStrategy(params: {
   
   // Capacidade realista por sessão (alinhada com SESSION_SETS_PER_WORKOUT)
   const sessionCapacity: Record<string, { min: number; max: number }> = {
-    "30min": { min: 10, max: 14 },
+    "30min": { min: 10, max: 15 },
     "45min": { min: 14, max: 20 },
     "60min": { min: 20, max: 26 },
   };
@@ -2511,7 +2511,7 @@ O volume semanal (séries por grupamento) é determinado pela INTERSEÇÃO de:
 ### TABELA 3: Séries por TREINO (conforme duração)
 | Duração  | Séries/Treino | Exercícios |
 |----------|---------------|------------|
-| 30 min   | 10-14         | 4-6 exercícios (em pares A1/A2) |
+| 30 min   | 10-15         | 4-6 exercícios (em pares A1/A2) |
 | 45 min   | 14-20         | 5-7 exercícios |
 | 60 min   | 20-26         | 6-8 exercícios |
 | 60+ min  | 28-36         | 7-10 exercícios |
@@ -2804,7 +2804,7 @@ Se Core é área prioritária do usuário, AUMENTAR para:
 
 | Duração | Exercícios MAX | Séries MAX | Tempo/série |
 |---------|----------------|------------|-------------|
-| 30min   | 4-5 exercícios | 12-14 sets | ~2min       |
+| 30min   | 5-6 exercícios | 12-15 sets | ~2min       |
 | 45min   | 5-7 exercícios | 14-20 sets | ~2min       |
 | 60min   | 6-8 exercícios | 20-26 sets | ~2min       |
 | 60+min  | 7-10 exercícios| 24-32 sets | ~2min       |
@@ -2815,8 +2815,8 @@ Se Core é área prioritária do usuário, AUMENTAR para:
 - Se Full Body 3x → 5-6 exercícios × 3 séries = 15-18 séries
 
 ## 🚨 REGRA CRÍTICA PARA 30min:
-- MÁXIMO 5 exercícios por sessão
-- MÁXIMO 14 séries por sessão
+- MÁXIMO 6 exercícios por sessão
+- MÁXIMO 15 séries por sessão
 - APENAS compostos (isolados SÓ se braços são prioridade)
 
 ## ESTRATÉGIA PARA FULL BODY COM TEMPO LIMITADO:
@@ -2838,7 +2838,7 @@ Para 3x Full Body em 45min, selecionar APENAS:
 Para sessões de 30-45min, o aquecimento deve ser ESPECÍFICO:
 - 1-2 séries do PRIMEIRO EXERCÍCIO com 60-70% da carga
 - NÃO incluir aquecimento geral de 5 minutos
-- Tempo total: 4-5 minutos na sessão de 30min; 2-3 minutos na de 45min
+- Tempo total: 2-3 minutos máximo (sessão de 30min: nunca acima de 3)
 
 ## REGRA CRÍTICA: ISOLADOS EM TEMPO LIMITADO
 Para sessões ≤45min, exercícios isolados SÓ são permitidos quando:

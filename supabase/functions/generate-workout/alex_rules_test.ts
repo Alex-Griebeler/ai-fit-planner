@@ -190,15 +190,15 @@ const ctx4x30 = {
     "leg press inclinado", "stiff", "mesa flexora", "panturrilha"]),
 };
 
-Deno.test("4 dias × 30 min: plano com búlgaro, core 8 e aquecimento de 4 min passa", () => {
-  const r = checkAlexRules(fourDayPlan({ quadSecond: "Agachamento búlgaro", warmup: "4 min", core: [3, 1] }), ctx4x30);
+Deno.test("4 dias × 30 min: plano com búlgaro, core 8 e aquecimento de 3 min passa", () => {
+  const r = checkAlexRules(fourDayPlan({ quadSecond: "Agachamento búlgaro", warmup: "3 min", core: [3, 1] }), ctx4x30);
   assertEquals(r.blocking.length, 0, r.blocking.join("\n"));
   assertEquals(r.volume.credited.glutes, 10);
   assert(r.notes.some((n) => n.includes("só o core fica em 8")));
 });
 
-Deno.test("4 dias × 30 min: glúteo abaixo de 10, core abaixo de 8 e aquecimento de 2 min barram", () => {
-  const r = checkAlexRules(fourDayPlan({ quadSecond: "Leg press inclinado", warmup: "2 min", core: [3, 0] }), ctx4x30);
+Deno.test("4 dias × 30 min: glúteo abaixo de 10, core abaixo de 8 e aquecimento de 5 min barram", () => {
+  const r = checkAlexRules(fourDayPlan({ quadSecond: "Leg press inclinado", warmup: "5 min", core: [3, 0] }), ctx4x30);
   assert(r.blocking.some((b) => b.startsWith("glutes")), r.blocking.join("\n"));
   assert(r.blocking.some((b) => b.startsWith("core")), r.blocking.join("\n"));
   assert(r.blocking.some((b) => b.startsWith("Aquecimento")), r.blocking.join("\n"));
@@ -214,9 +214,17 @@ Deno.test("mínimo de core conforme a capacidade da semana", () => {
   assertEquals(coreMinimumFor(42), null);
 });
 
-Deno.test("aquecimento de 30 min só aceita 4 ou 5 min", () => {
-  for (const [d, passes] of [["4 min", true], ["5 min", true], ["4-5 min", true], ["6 min", false], ["5-10 min", false], ["", false], ["2 min", false]] as const) {
+Deno.test("aquecimento de 30 min: no máximo 3 min", () => {
+  for (const [d, passes] of [["3 min", true], ["2 min", true], ["2-3 min", true], ["4 min", false], ["5-10 min", false], ["", false]] as const) {
     const r = checkAlexRules(fourDayPlan({ quadSecond: "Agachamento búlgaro", warmup: d, core: [3, 1] }), ctx4x30);
     assertEquals(r.blocking.some((b) => b.startsWith("Aquecimento")), !passes, d);
   }
+});
+
+Deno.test("4 dias × 15 séries: core volta a 10 e o exemplo do prompt fecha tudo", () => {
+  const ctx = { ...ctx4x30, maxSetsPerSession: 15 };
+  const ok = checkAlexRules(fourDayPlan({ quadSecond: "Agachamento búlgaro", warmup: "3 min", core: [3, 2] }), ctx);
+  assertEquals(ok.blocking.length, 0, ok.blocking.join("\n"));
+  const short = checkAlexRules(fourDayPlan({ quadSecond: "Agachamento búlgaro", warmup: "3 min", core: [3, 1] }), ctx);
+  assert(short.blocking.some((b) => b.startsWith("core")), short.blocking.join("\n"));
 });
