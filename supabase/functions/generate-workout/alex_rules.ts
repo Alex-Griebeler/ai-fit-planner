@@ -156,6 +156,22 @@ export interface AlexCheckContext {
  * Glúteo, ombro, bíceps, tríceps e cintura escapular fecham por crédito.
  */
 export const ALEX_MIN_WEEKLY_DIRECT_SETS_HYPERTROPHY = 58;
+/**
+ * Quando faltam até 4 séries para os 58 (ex.: 4 dias × 14 = 56), todos os mínimos continuam valendo
+ * e só o core cede: core = 10 − o que falta, nunca abaixo de 6.
+ */
+export const ALEX_CORE_MIN_FLOOR = 6;
+/** Sessão de 30 min (manual Time Efficient): aquecimento de 4 a 5 min. */
+export const ALEX_WARMUP_MIN_MINUTES_30 = 4;
+export const ALEX_WARMUP_MAX_MINUTES_30 = 5;
+
+/** Mínimo de core que cabe na semana; null = os mínimos não cabem (viram aviso). */
+export function coreMinimumFor(weeklyCapacity: number): number | null {
+  const missing = ALEX_MIN_WEEKLY_DIRECT_SETS_HYPERTROPHY - weeklyCapacity;
+  if (missing <= 0) return ALEX_LARGE_MIN;
+  const core = ALEX_LARGE_MIN - missing;
+  return core >= ALEX_CORE_MIN_FLOOR ? core : null;
+}
 
 export interface AlexCheckResult {
   blocking: string[]; // motivos que pedem nova tentativa
@@ -203,8 +219,14 @@ export function checkAlexRules(plan: any, ctx: AlexCheckContext): AlexCheckResul
   const strict = ctx.goal === "hypertrophy";
   // Se o tempo × dias não comporta os mínimos, a falta vira aviso para o treinador decidir (não trava).
   const weeklyCapacity = ctx.maxSetsPerSession * ctx.trainingDaysCount;
-  const feasible = weeklyCapacity >= ALEX_MIN_WEEKLY_DIRECT_SETS_HYPERTROPHY;
+  const coreMin = coreMinimumFor(weeklyCapacity);
+  const feasible = coreMin !== null;
   const minimumIssues = feasible ? blocking : notes;
+  if (strict && feasible && coreMin < ALEX_LARGE_MIN) {
+    notes.push(
+      `Com ${ctx.trainingDaysCount} dia(s) de até ${ctx.maxSetsPerSession} séries cabem ${weeklyCapacity} séries por semana: todos os mínimos valem e só o core fica em ${coreMin} (em vez de ${ALEX_LARGE_MIN}).`,
+    );
+  }
   if (strict && !feasible) {
     notes.push(
       `Com ${ctx.trainingDaysCount} dia(s) de até ${ctx.maxSetsPerSession} séries cabem ${weeklyCapacity} séries por semana; os mínimos de ganho de massa pedem cerca de ${ALEX_MIN_WEEKLY_DIRECT_SETS_HYPERTROPHY}. Plano de hipertrofia mantido com o maior volume que cabe; o treinador revisa.`,
@@ -273,9 +295,10 @@ export function checkAlexRules(plan: any, ctx: AlexCheckContext): AlexCheckResul
     //    glúteo pode fechar com crédito (búlgaro, leg press unilateral, stiff).
     for (const g of LARGE_GROUPS) {
       const have = g === "glutes" ? volume.credited[g] : volume.direct[g];
-      if (have < ALEX_LARGE_MIN) {
+      const min = g === "core" && coreMin !== null ? coreMin : ALEX_LARGE_MIN;
+      if (have < min) {
         minimumIssues.push(
-          `${g}: ${have} séries por semana; o mínimo é ${ALEX_LARGE_MIN}${g === "glutes" ? " (contando búlgaro, leg press unilateral e stiff)" : " em séries em que o grupo é o principal"}.`,
+          `${g}: ${have} séries por semana; o mínimo é ${min}${g === "glutes" ? " (contando búlgaro, leg press unilateral e stiff — troque um exercício de quadríceps por agachamento búlgaro ou use stiff)" : " em séries em que o grupo é o principal"}.`,
         );
       }
     }
@@ -311,6 +334,20 @@ export function checkAlexRules(plan: any, ctx: AlexCheckContext): AlexCheckResul
     }
     if (highReps.length > 0) {
       blocking.push(`Repetições acima de ${ALEX_MAX_REPS_HYPERTROPHY}: ${highReps.slice(0, 6).join("; ")}.`);
+    }
+  }
+
+  // 9. Sessão de 30 min: aquecimento de 4 a 5 min (manual Time Efficient).
+  if (ctx.sessionDuration === "30min") {
+    const short: string[] = [];
+    for (const w of plan?.workouts ?? []) {
+      const raw = String(w?.warmup?.duration ?? "");
+      const nums = (raw.match(/\d+/g) ?? []).map(Number);
+      const ok = nums.length > 0 && Math.min(...nums) >= ALEX_WARMUP_MIN_MINUTES_30 && Math.max(...nums) <= ALEX_WARMUP_MAX_MINUTES_30;
+      if (!ok) short.push(`${w?.name} (${raw || "sem duração"})`);
+    }
+    if (short.length > 0) {
+      blocking.push(`Aquecimento de 4 a 5 min na sessão de 30 min ("duration": "4 min" ou "5 min"): ${[...new Set(short)].slice(0, 6).join("; ")}.`);
     }
   }
 
@@ -394,5 +431,8 @@ O plano passa por uma conferência automática que REPROVA o que violar os ponto
    - Aquecimento curto (4–5 min). Parte principal em PARES A1/A2 (superset agonista–antagonista, ex.: empurrar + puxar, joelho + quadril), descanso 60–90 s no par principal e 45–60 s nos auxiliares.
    - Cada sessão com pelo menos 3 padrões (agachar, dobrar o quadril, empurrar, puxar, afundo, carregar); a semana cobre os 6.
    - Priorize os grupos grandes e os exercícios que dão crédito (supino/flexão, remada/puxada, búlgaro, stiff) para fechar ombro, braço, glúteo e cintura escapular sem série isolada.
-   - Com 30 min, o mínimo de 10 séries por grupo grande fecha a partir de 5 dias por semana (4 dias chega perto). Com menos dias, monte o maior volume que cabe no limite de séries, distribuído na semana; o treinador revisa.
+   - Aquecimento: "duration" de 4 ou 5 min (menos que 4 reprova).
+   - Conta da semana: peito 10 + costas 12 + quadríceps 10 + posteriores 10 + core 10 + panturrilha 6 = 58 séries diretas. Glúteo, ombro, bíceps, tríceps e cintura escapular fecham por CRÉDITO, sem gastar série.
+   - Se dias × máximo de séries der de 54 a 57 (ex.: 4 dias × 14 = 56), TODOS os mínimos continuam OBRIGATÓRIOS e só o core cede: core = 10 − o que falta para 58 (com 56, core 8). Exemplo que fecha em 4 dias: superiores 2× (puxada 3, remada 3, supino 3, supino inclinado 2, core 2–3) e inferiores 2× (agachamento 3, agachamento búlgaro 2, stiff 3, flexora 2, panturrilha 3, core 1–2). Glúteo fecha 10 com stiff (6) + búlgaro (4).
+   - Abaixo de 54 séries na semana, monte o maior volume que cabe no limite, distribuído na semana; o treinador revisa.
 `;

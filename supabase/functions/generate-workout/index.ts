@@ -974,8 +974,8 @@ const WARMUP_STRATEGY: Record<string, WarmupStrategy> = {
     type: "specific",
     sets: 1,
     intensity: "60-70% da carga do primeiro exercício",
-    timeMinutes: 2,
-    description: "1 série leve do primeiro exercício (60-70% carga)"
+    timeMinutes: 4,
+    description: "4 a 5 min: mobilidade rápida das articulações do dia + 1 série leve do primeiro exercício (60-70% carga)"
   },
   "45min": {
     type: "specific", 
@@ -2109,7 +2109,11 @@ function validateWorkoutPlan(
   const maxMinutes = getDurationMinutes(sessionDurationKey);
   const warmupMinutes = WARMUP_STRATEGY[sessionDurationKey]?.timeMinutes || 5;
   const availableMinutes = maxMinutes - warmupMinutes;
-  const timePerSet = TIME_PER_SET_BY_GOAL[userData.goal || "health"];
+  // Sessão de 30 min é montada em pares A1/A2 (manual Time Efficient): o descanso é dividido
+  // entre os dois exercícios do par, então cada série ocupa menos tempo que em série simples.
+  const timePerSet = sessionDurationKey === "30min"
+    ? Math.min(TIME_PER_SET_BY_GOAL[userData.goal || "health"], 110)
+    : TIME_PER_SET_BY_GOAL[userData.goal || "health"];
   const expectedSetsRange = SESSION_SETS_PER_WORKOUT[sessionDurationKey];
 
   for (const workout of plan.workouts || []) {
@@ -2834,7 +2838,7 @@ Para 3x Full Body em 45min, selecionar APENAS:
 Para sessões de 30-45min, o aquecimento deve ser ESPECÍFICO:
 - 1-2 séries do PRIMEIRO EXERCÍCIO com 60-70% da carga
 - NÃO incluir aquecimento geral de 5 minutos
-- Tempo total: 2-3 minutos máximo
+- Tempo total: 4-5 minutos na sessão de 30min; 2-3 minutos na de 45min
 
 ## REGRA CRÍTICA: ISOLADOS EM TEMPO LIMITADO
 Para sessões ≤45min, exercícios isolados SÓ são permitidos quando:
@@ -3365,7 +3369,7 @@ Retorne APENAS um JSON válido com esta estrutura EXATA:
       "estimatedDuration": "XX min",
       "warmup": {
         "description": "Aquecimento",
-        "duration": "5-10 min",
+        "duration": "X min",
         "exercises": ["exercício 1"]
       },
       "exercises": [
@@ -3861,7 +3865,7 @@ serve(async (req) => {
           if (!workout.warmup || typeof workout.warmup !== 'object') {
             workout.warmup = {
               description: "Aquecimento específico com 1-2 séries leves do primeiro exercício",
-              duration: "3 minutos",
+              duration: `${WARMUP_STRATEGY[enrichedValidatedData.sessionDuration || "45min"]?.timeMinutes ?? 3} minutos`,
               exercises: ["Mobilidade articular", "Série leve do primeiro exercício"]
             };
           }

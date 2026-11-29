@@ -3,6 +3,7 @@ import {
   applyAlexGoalRule,
   buildAlexProgressionPlan,
   checkAlexRules,
+  coreMinimumFor,
   countVolumeWithCredits,
   minReserve,
 } from "./alex_rules.ts";
@@ -157,4 +158,65 @@ Deno.test("exceção do Alex: treinada, 30 min, máquina/cabo, drop set ou myo-r
   assert((beginner.blocking.find((b) => b.includes("proibidos")) ?? "").includes("Cadeira extensora"));
   const longer = checkAlexRules(plan, { ...base, experienceLevel: "advanced", sessionDuration: "60min" });
   assert((longer.blocking.find((b) => b.includes("proibidos")) ?? "").includes("Cadeira extensora"));
+});
+
+// 4 dias × 14 séries = 56: todos os mínimos valem; só o core cede para 8.
+function fourDayPlan(opts: { quadSecond: string; warmup: string; core: [number, number] }) {
+  const upper = () => ({
+    name: "Superiores",
+    warmup: { duration: opts.warmup },
+    exercises: [
+      ex("Puxada", "Costas", 3), ex("Remada", "Costas", 3), ex("Supino", "Peito", 3), ex("Supino 30", "Peito", 2),
+      ex("Abdominal", "Core", opts.core[0], "12-15"),
+    ],
+  });
+  const lower = () => ({
+    name: "Inferiores",
+    warmup: { duration: opts.warmup },
+    exercises: [
+      ex("Agachamento", "Quadríceps", 3), ex(opts.quadSecond, "Quadríceps", 2), ex("Stiff", "Posterior de coxa", 3),
+      ex("Mesa flexora", "Posterior de coxa", 2), ex("Panturrilha", "Panturrilhas", 3, "12-15"),
+      ex("Abdominal", "Core", opts.core[1], "12-15"),
+    ],
+  });
+  return { workouts: [upper(), lower(), upper(), lower()] };
+}
+const ctx4x30 = {
+  ...ctxBase,
+  maxSetsPerSession: 14,
+  trainingDaysCount: 4,
+  sessionDuration: "30min",
+  catalogNames: new Set(["puxada", "remada", "supino", "supino 30", "abdominal", "agachamento", "agachamento búlgaro",
+    "leg press inclinado", "stiff", "mesa flexora", "panturrilha"]),
+};
+
+Deno.test("4 dias × 30 min: plano com búlgaro, core 8 e aquecimento de 4 min passa", () => {
+  const r = checkAlexRules(fourDayPlan({ quadSecond: "Agachamento búlgaro", warmup: "4 min", core: [3, 1] }), ctx4x30);
+  assertEquals(r.blocking.length, 0, r.blocking.join("\n"));
+  assertEquals(r.volume.credited.glutes, 10);
+  assert(r.notes.some((n) => n.includes("só o core fica em 8")));
+});
+
+Deno.test("4 dias × 30 min: glúteo abaixo de 10, core abaixo de 8 e aquecimento de 2 min barram", () => {
+  const r = checkAlexRules(fourDayPlan({ quadSecond: "Leg press inclinado", warmup: "2 min", core: [3, 0] }), ctx4x30);
+  assert(r.blocking.some((b) => b.startsWith("glutes")), r.blocking.join("\n"));
+  assert(r.blocking.some((b) => b.startsWith("core")), r.blocking.join("\n"));
+  assert(r.blocking.some((b) => b.startsWith("Aquecimento")), r.blocking.join("\n"));
+  assertEquals(r.blocking.length, 3, r.blocking.join("\n"));
+});
+
+Deno.test("mínimo de core conforme a capacidade da semana", () => {
+  assertEquals(coreMinimumFor(70), 10);
+  assertEquals(coreMinimumFor(58), 10);
+  assertEquals(coreMinimumFor(56), 8);
+  assertEquals(coreMinimumFor(54), 6);
+  assertEquals(coreMinimumFor(53), null);
+  assertEquals(coreMinimumFor(42), null);
+});
+
+Deno.test("aquecimento de 30 min só aceita 4 ou 5 min", () => {
+  for (const [d, passes] of [["4 min", true], ["5 min", true], ["4-5 min", true], ["6 min", false], ["5-10 min", false], ["", false], ["2 min", false]] as const) {
+    const r = checkAlexRules(fourDayPlan({ quadSecond: "Agachamento búlgaro", warmup: d, core: [3, 1] }), ctx4x30);
+    assertEquals(r.blocking.some((b) => b.startsWith("Aquecimento")), !passes, d);
+  }
 });
