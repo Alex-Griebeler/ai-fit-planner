@@ -388,151 +388,43 @@ interface SplitRule {
   isFixedRoutine: boolean; // Flag para validação
 }
 
+// Decisão do Alex (29/11): dias do mesmo tipo NÃO precisam repetir os exercícios, em qualquer frequência.
+// Cada dia da semana pode ser uma rotina própria (A, B, C), com os mesmos grupos e padrões.
+const VARIED_INSTRUCTION =
+  "ROTINAS DIFERENTES: os dias do mesmo tipo (A, B, C) NÃO PRECISAM repetir os exercícios. Mesmos grupos e padrões de movimento; " +
+  "prefira variar (outro exercício da mesma família, outro ângulo ou outro implemento), mas um exercício pode se repetir quando for a melhor opção. " +
+  "O volume semanal de cada grupo é a soma de todos os dias. Use EXATAMENTE os nomes de treino da Estrutura.";
+
+function variedSplit(split: string, description: string, dayStructure: string[]): Record<string, SplitRule> {
+  const rule: SplitRule = {
+    split,
+    description,
+    dayStructure,
+    specialInstruction: dayStructure.length > 1 ? VARIED_INSTRUCTION : undefined,
+    isFixedRoutine: false,
+  };
+  return { alternating: rule, consecutive: rule, mixed: rule };
+}
+
 const SPLIT_RULES_BY_PATTERN: Record<string, Record<string, SplitRule>> = {
-  // 1 dia/semana
-  "1": {
-    alternating: {
-      split: "Full Body",
-      description: "Treino completo único na semana",
-      dayStructure: ["Full Body"],
-      isFixedRoutine: true
-    },
-    consecutive: {
-      split: "Full Body",
-      description: "Treino completo único na semana",
-      dayStructure: ["Full Body"],
-      isFixedRoutine: true
-    },
-    mixed: {
-      split: "Full Body",
-      description: "Treino completo único na semana",
-      dayStructure: ["Full Body"],
-      isFixedRoutine: true
-    }
-  },
-  // 2 dias/semana - ROTINA FIXA (mesmo Full Body repetido)
-  "2": {
-    alternating: {
-      split: "Full Body 2x",
-      description: "Mesmo treino Full Body repetido 2x na semana - exercícios IDÊNTICOS",
-      dayStructure: ["Full Body", "Full Body"],
-      specialInstruction: "ROTINA FIXA: Os dois dias DEVEM ter EXATAMENTE os mesmos exercícios, séries e reps. Progressão via carga.",
-      isFixedRoutine: true
-    },
-    consecutive: {
-      split: "Full Body 2x",
-      description: "Mesmo treino Full Body repetido 2x na semana - exercícios IDÊNTICOS",
-      dayStructure: ["Full Body", "Full Body"],
-      specialInstruction: "ROTINA FIXA: Os dois dias DEVEM ter EXATAMENTE os mesmos exercícios, séries e reps. Progressão via carga.",
-      isFixedRoutine: true
-    },
-    mixed: {
-      split: "Full Body 2x",
-      description: "Mesmo treino Full Body repetido 2x na semana - exercícios IDÊNTICOS",
-      dayStructure: ["Full Body", "Full Body"],
-      specialInstruction: "ROTINA FIXA: Os dois dias DEVEM ter EXATAMENTE os mesmos exercícios, séries e reps. Progressão via carga.",
-      isFixedRoutine: true
-    }
-  },
-  // 3 dias/semana - ROTINAS FIXAS
+  "1": variedSplit("Full Body", "Treino completo único na semana", ["Full Body"]),
+  "2": variedSplit("Full Body A e B", "Dois treinos de corpo inteiro com exercícios diferentes", ["Full Body A", "Full Body B"]),
   "3": {
-    alternating: {
-      split: "Full Body 3x",
-      description: "Mesmo treino Full Body repetido 3x na semana - exercícios IDÊNTICOS em todos os dias",
-      dayStructure: ["Full Body", "Full Body", "Full Body"],
-      specialInstruction: "ROTINA FIXA: Os três dias DEVEM ter EXATAMENTE os mesmos exercícios, séries e reps. Progressão via carga.",
-      isFixedRoutine: true
-    },
-    consecutive: {
-      split: "Full Body 3x",
-      description: "Mesmo treino Full Body repetido 3x na semana - exercícios IDÊNTICOS",
-      dayStructure: ["Full Body", "Full Body", "Full Body"],
-      specialInstruction: "ROTINA FIXA: Os três dias DEVEM ter EXATAMENTE os mesmos exercícios, séries e reps. Progressão via carga.",
-      isFixedRoutine: true
-    },
+    ...variedSplit("Full Body A, B e C", "Três treinos de corpo inteiro com exercícios diferentes", ["Full Body A", "Full Body B", "Full Body C"]),
     mixed: {
       split: "Full Body + Superiores + Inferiores",
-      description: "Híbrido: 1 Full Body + 1 Superiores + 1 Inferiores - cada tipo com exercícios fixos",
+      description: "Híbrido: 1 Full Body + 1 Superiores + 1 Inferiores, cada dia com exercícios próprios",
       dayStructure: ["Full Body", "Superiores", "Inferiores"],
-      specialInstruction: "ROTINA FIXA: Cada tipo de treino tem exercícios próprios. Garanta que compostos base (Supino, Remada, Agachamento, Stiff) apareçam no Full Body E no dia especializado correspondente.",
-      isFixedRoutine: true
-    }
+      specialInstruction: "Cada dia tem exercícios próprios; o dia especializado NÃO precisa repetir os exercícios do Full Body (mesmos padrões, exercícios diferentes).",
+      isFixedRoutine: false,
+    },
   },
-  // 4 dias/semana - Superiores/Inferiores com ROTINAS DIFERENTES (decisão do Alex, 29/11):
-  // os dois dias do mesmo tipo não precisam repetir os exercícios; até 4 rotinas na semana.
-  "4": Object.fromEntries(["alternating", "consecutive", "mixed"].map((pattern) => [pattern, {
-    split: "Superiores/Inferiores A e B",
-    description: "Dois treinos de superiores e dois de inferiores, com exercícios diferentes entre A e B",
-    dayStructure: ["Superiores A", "Inferiores A", "Superiores B", "Inferiores B"],
-    specialInstruction: "ROTINAS DIFERENTES: Superiores A ≠ Superiores B e Inferiores A ≠ Inferiores B. Mesmos grupos e padrões de movimento, exercícios diferentes (outro exercício da mesma família, outro ângulo ou outro implemento). O volume semanal de cada grupo é a soma dos quatro dias. Nomes dos treinos: exatamente \"Superiores A\", \"Inferiores A\", \"Superiores B\", \"Inferiores B\".",
-    isFixedRoutine: false,
-  }])) as Record<string, SplitRule>,
-  // 5 dias/semana - Híbrido com CONSISTÊNCIA CRUZADA entre Superiores e Empurrar/Puxar
-  "5": {
-    alternating: {
-      split: "Superiores + Inferiores + Empurrar + Puxar + Inferiores",
-      description: "Híbrido: exercícios de empurrar do Dia 1 = Dia 3 (Empurrar), exercícios de puxar do Dia 1 = Dia 4 (Puxar), Inferiores 1 = Inferiores 2",
-      dayStructure: ["Superiores", "Inferiores", "Empurrar", "Puxar", "Inferiores"],
-      specialInstruction: `ROTINA FIXA COM CONSISTÊNCIA CRUZADA:
-- Inferiores 1 (Dia 2) = Inferiores 2 (Dia 5): exercícios IDÊNTICOS
-- Os exercícios de EMPURRAR (Peitoral, Ombros, Tríceps) do Dia 1 (Superiores) DEVEM ser IDÊNTICOS aos do Dia 3 (Empurrar)
-- Os exercícios de PUXAR (Costas, Bíceps) do Dia 1 (Superiores) DEVEM ser IDÊNTICOS aos do Dia 4 (Puxar)
-- O Dia 3 (Empurrar) pode ter exercícios ADICIONAIS além dos do Dia 1 (compostos extras, isoladores)
-- O Dia 4 (Puxar) pode ter exercícios ADICIONAIS além dos do Dia 1 (compostos extras, isoladores)
-- Progressão via carga.`,
-      isFixedRoutine: true
-    },
-    consecutive: {
-      split: "Superiores + Inferiores + Empurrar + Puxar + Inferiores",
-      description: "Híbrido: exercícios de empurrar do Dia 1 = Dia 3 (Empurrar), exercícios de puxar do Dia 1 = Dia 4 (Puxar), Inferiores idênticos",
-      dayStructure: ["Superiores", "Inferiores", "Empurrar", "Puxar", "Inferiores"],
-      specialInstruction: `ROTINA FIXA COM CONSISTÊNCIA CRUZADA:
-- Inferiores 1 (Dia 2) = Inferiores 2 (Dia 5): exercícios IDÊNTICOS
-- Os exercícios de EMPURRAR (Peitoral, Ombros, Tríceps) do Dia 1 (Superiores) DEVEM ser IDÊNTICOS aos do Dia 3 (Empurrar)
-- Os exercícios de PUXAR (Costas, Bíceps) do Dia 1 (Superiores) DEVEM ser IDÊNTICOS aos do Dia 4 (Puxar)
-- O Dia 3 (Empurrar) pode ter exercícios ADICIONAIS além dos do Dia 1 (compostos extras, isoladores)
-- O Dia 4 (Puxar) pode ter exercícios ADICIONAIS além dos do Dia 1 (compostos extras, isoladores)
-- Progressão via carga.`,
-      isFixedRoutine: true
-    },
-    mixed: {
-      split: "Superiores + Inferiores + Empurrar + Puxar + Inferiores",
-      description: "Híbrido: exercícios de empurrar do Dia 1 = Dia 3, exercícios de puxar do Dia 1 = Dia 4, Inferiores idênticos",
-      dayStructure: ["Superiores", "Inferiores", "Empurrar", "Puxar", "Inferiores"],
-      specialInstruction: `ROTINA FIXA COM CONSISTÊNCIA CRUZADA:
-- Inferiores 1 (Dia 2) = Inferiores 2 (Dia 5): exercícios IDÊNTICOS
-- Os exercícios de EMPURRAR (Peitoral, Ombros, Tríceps) do Dia 1 (Superiores) DEVEM ser IDÊNTICOS aos do Dia 3 (Empurrar)
-- Os exercícios de PUXAR (Costas, Bíceps) do Dia 1 (Superiores) DEVEM ser IDÊNTICOS aos do Dia 4 (Puxar)
-- O Dia 3 (Empurrar) pode ter exercícios ADICIONAIS além dos do Dia 1 (compostos extras, isoladores)
-- O Dia 4 (Puxar) pode ter exercícios ADICIONAIS além dos do Dia 1 (compostos extras, isoladores)
-- Progressão via carga.`,
-      isFixedRoutine: true
-    }
-  },
-  // 6 dias/semana - PPL FIXO (A-B-C-A-B-C onde cada letra repete idêntica)
-  "6": {
-    alternating: {
-      split: "Empurrar/Puxar/Inferiores 2x",
-      description: "Push/Pull/Legs fixo, cada tipo repetido 2x na semana - exercícios IDÊNTICOS",
-      dayStructure: ["Empurrar", "Puxar", "Inferiores", "Empurrar", "Puxar", "Inferiores"],
-      specialInstruction: "ROTINA FIXA: Empurrar 1 = Empurrar 2. Puxar 1 = Puxar 2. Inferiores 1 = Inferiores 2. Cada par DEVE ter exercícios IDÊNTICOS. Progressão via carga.",
-      isFixedRoutine: true
-    },
-    consecutive: {
-      split: "Empurrar/Puxar/Inferiores 2x",
-      description: "Push/Pull/Legs fixo organizado para evitar mesmo grupo em dias seguidos",
-      dayStructure: ["Empurrar", "Puxar", "Inferiores", "Empurrar", "Puxar", "Inferiores"],
-      specialInstruction: "ROTINA FIXA: Empurrar 1 = Empurrar 2. Puxar 1 = Puxar 2. Inferiores 1 = Inferiores 2. Cada par DEVE ter exercícios IDÊNTICOS. Progressão via carga.",
-      isFixedRoutine: true
-    },
-    mixed: {
-      split: "Empurrar/Puxar/Inferiores 2x",
-      description: "Push/Pull/Legs 2x",
-      dayStructure: ["Empurrar", "Puxar", "Inferiores", "Empurrar", "Puxar", "Inferiores"],
-      specialInstruction: "ROTINA FIXA: Empurrar 1 = Empurrar 2. Puxar 1 = Puxar 2. Inferiores 1 = Inferiores 2. Cada par DEVE ter exercícios IDÊNTICOS. Progressão via carga.",
-      isFixedRoutine: true
-    }
-  }
+  "4": variedSplit("Superiores/Inferiores A e B", "Dois treinos de superiores e dois de inferiores, com exercícios diferentes entre A e B",
+    ["Superiores A", "Inferiores A", "Superiores B", "Inferiores B"]),
+  "5": variedSplit("Superiores + Inferiores A + Empurrar + Puxar + Inferiores B", "Cinco rotinas próprias; Inferiores A e B com exercícios diferentes",
+    ["Superiores", "Inferiores A", "Empurrar", "Puxar", "Inferiores B"]),
+  "6": variedSplit("Empurrar/Puxar/Inferiores A e B", "Empurrar, puxar e inferiores duas vezes cada, com exercícios diferentes entre A e B",
+    ["Empurrar A", "Puxar A", "Inferiores A", "Empurrar B", "Puxar B", "Inferiores B"]),
 };
 
 function getPatternLabel(pattern: 'alternating' | 'consecutive' | 'mixed'): string {
@@ -2187,8 +2079,8 @@ function validateWorkoutPlan(
   // Check consistency within each group
   for (const [label, workouts] of workoutsByLabel.entries()) {
     if (workouts.length <= 1) continue; // Only one workout with this label, no consistency check needed
-    // Split de 4 dias tem rotinas A e B diferentes (decisão do Alex, 29/11): não exige dias idênticos.
-    if ((plan.workouts || []).length === 4) continue;
+    // Rotinas A/B/C podem ter exercícios diferentes (decisão do Alex, 29/11): não exige dias idênticos.
+    if (workouts.length > 0) continue;
     
     const referenceWorkout = workouts[0];
     const referenceExercises = (referenceWorkout.exercises || []).map((ex: any) => ex.name?.toLowerCase().trim());
@@ -2227,7 +2119,9 @@ function validateWorkoutPlan(
   const workouts = plan.workouts || [];
   const frequency = workouts.length;
   
-  if (frequency === 5) {
+  // Consistência cruzada do 5x desligada: as rotinas não precisam repetir exercícios (decisão do Alex, 29/11).
+  const crossConsistencyRequired = false;
+  if (crossConsistencyRequired && frequency === 5) {
     // Find the specific workouts by label
     const findWorkoutByLabel = (partialLabel: string): any => {
       return workouts.find((w: any) => {
@@ -3178,78 +3072,20 @@ LIGEIRAMENTE SUPERIOR ao de EMPURRAR.
 - Redução máxima de 10%, não 25%
 
 ═══════════════════════════════════════════════════════════════════════════════
-                         SEÇÃO 7.1: 🔒 ROTINA FIXA (MODELO LOW-COST GYM)
+                         SEÇÃO 7.1: ROTINAS DIFERENTES ENTRE OS DIAS
 ═══════════════════════════════════════════════════════════════════════════════
 
-## 🚨 REGRA CRÍTICA - ESTA SEÇÃO TEM PRIORIDADE MÁXIMA
+Os dias do mesmo tipo NÃO precisam repetir os exercícios, em qualquer frequência semanal.
 
-Este sistema foi projetado para ACADEMIAS LOW-COST onde:
-- Professores precisam ensinar POUCOS exercícios por aluno
-- Alunos devem memorizar uma rotina SIMPLES
-- Progressão é via CARGA e REPS, não via variação de exercícios
+- Cada dia da semana pode ser uma rotina própria: Full Body A/B/C; Superiores A/B; Inferiores A/B; Empurrar A/B; Puxar A/B.
+- Entre A e B (e C): mesmos grupos musculares e mesmos padrões de movimento, exercícios diferentes
+  (outro exercício da mesma família, outro ângulo ou outro implemento). Ex.: Inferiores A com agachamento, stiff com barra,
+  búlgaro e mesa flexora; Inferiores B com leg press, stiff com halter, outro unilateral e cadeira flexora.
+- Um exercício PODE se repetir em dois dias quando for a melhor opção do catálogo para fechar o volume; não é obrigatório variar tudo.
+- O volume semanal de cada grupo é a SOMA de todos os dias.
+- Use EXATAMENTE os nomes de treino da "Estrutura" informada no split.
 
-## DEFINIÇÃO DE ROTINA FIXA:
-
-**TODOS OS DIAS COM O MESMO LABEL DEVEM TER EXERCÍCIOS IDÊNTICOS**
-
-### Exemplos:
-
-**3x Full Body Fixo:**
-- Dia 1 (Full Body): Supino, Remada, Agachamento, Desenvolvimento, Rosca, Tríceps
-- Dia 2 (Full Body): Supino, Remada, Agachamento, Desenvolvimento, Rosca, Tríceps ← IDÊNTICO
-- Dia 3 (Full Body): Supino, Remada, Agachamento, Desenvolvimento, Rosca, Tríceps ← IDÊNTICO
-
-**4x Superiores/Inferiores — EXCEÇÃO: ROTINAS DIFERENTES (A e B):**
-- Com 4 dias a rotina NÃO é fixa: "Superiores A" ≠ "Superiores B" e "Inferiores A" ≠ "Inferiores B".
-- Dia 1 (Superiores A): Supino reto, Puxada, Remada sentada, Supino inclinado, Core
-- Dia 2 (Inferiores A): Agachamento, Stiff, Agachamento búlgaro, Mesa flexora, Panturrilha, Core
-- Dia 3 (Superiores B): outra remada, outro supino (máquina ou halter), outra puxada (outra pegada), Core ← exercícios DIFERENTES do Dia 1
-- Dia 4 (Inferiores B): Leg press, Stiff com halter, outro unilateral, Cadeira flexora, Panturrilha, Core ← exercícios DIFERENTES do Dia 2
-- As regras "IDÊNTICO" e as PROIBIÇÕES desta seção NÃO valem para 4 dias.
-
-**5x Híbrido com CONSISTÊNCIA CRUZADA (REGRA ESPECIAL):**
-- Dia 1 (Superiores): Supino, Supino Inclinado, Remada, Puxada, Desenvolvimento, Rosca, Tríceps
-- Dia 2 (Inferiores): Agachamento, Leg Press, Stiff, Extensora, Panturrilha
-- Dia 3 (Empurrar): **Supino, Supino Inclinado, Desenvolvimento** ← IDÊNTICOS ao Dia 1 (exercícios de empurrar) + Crucifixo, Elevação Lateral, Tríceps Testa (ADICIONAIS permitidos)
-- Dia 4 (Puxar): **Remada, Puxada, Rosca** ← IDÊNTICOS ao Dia 1 (exercícios de puxar) + Face Pull, Rosca Martelo (ADICIONAIS permitidos)
-- Dia 5 (Inferiores): ← IDÊNTICO ao Dia 2
-
-⚠️ REGRA CRÍTICA PARA 5x:
-- Os exercícios de EMPURRAR do Dia 1 (Superiores) = Dia 3 (Empurrar)
-- Os exercícios de PUXAR do Dia 1 (Superiores) = Dia 4 (Puxar)
-- Os dois dias de Inferiores são IDÊNTICOS
-- Dias 3 e 4 podem ter exercícios EXTRAS (isoladores, compostos secundários)
-
-**6x PPL Fixo:**
-- Dia 1 (Empurrar): Supino, Supino Inclinado, Desenvolvimento, Elevação Lateral, Tríceps
-- Dia 2 (Puxar): Puxada, Remada, Crucifixo Inverso, Rosca Direta
-- Dia 3 (Inferiores): Agachamento, Leg Press, Stiff, Cadeira Extensora, Panturrilha
-- Dia 4 (Empurrar): ← IDÊNTICO ao Dia 1
-- Dia 5 (Puxar): ← IDÊNTICO ao Dia 2
-- Dia 6 (Inferiores): ← IDÊNTICO ao Dia 3
-
-## REGRAS DE IMPLEMENTAÇÃO:
-
-1. **NOMES IDÊNTICOS**: Use EXATAMENTE o mesmo nome de exercício (não "Supino" e "Supino Reto")
-2. **SÉRIES IDÊNTICAS**: Mesmo número de séries
-3. **REPS IDÊNTICAS**: Mesma faixa de repetições
-4. **EQUIPAMENTO IDÊNTICO**: Mesmo equipamento
-5. **ORDEM IDÊNTICA**: Mesma ordem de exercícios
-
-## COMO GERAR:
-
-1. Identifique quantos TIPOS ÚNICOS de treino existem no dayStructure
-2. Gere APENAS esses tipos únicos (ex: 1 Full Body, ou 1 Superiores + 1 Inferiores)
-3. DUPLIQUE o treino para os dias que repetem
-
-## VALIDAÇÃO INTERNA (faça antes de retornar):
-
-Para cada par de dias com mesmo label:
-- ✅ Verificar: exercícios[0].name do Dia X === exercícios[0].name do Dia Y
-- ✅ Verificar: exercícios.length do Dia X === exercícios.length do Dia Y
-- ❌ Se diferente: CORRIGIR antes de retornar
-
-## progressionPlan PARA ROTINA FIXA:
+## progressionPlan:
 
 O campo progressionPlan DEVE refletir progressão via CARGA:
 
@@ -3265,13 +3101,6 @@ O campo progressionPlan DEVE refletir progressão via CARGA:
   "week8": "Ciclo 2: choque controlado"
 }
 \`\`\`
-
-## ⛔ PROIBIÇÕES (não valem para o split de 4 dias, que tem rotinas A e B diferentes):
-
-- ❌ NÃO criar variações A/B do mesmo tipo de treino
-- ❌ NÃO alternar exercícios entre dias do mesmo tipo
-- ❌ NÃO usar "Supino" no Dia 1 e "Supino Inclinado" no Dia 3 se ambos são "Full Body"
-- ❌ NÃO prescrever exercícios diferentes para o mesmo grupamento em dias iguais
 
 ═══════════════════════════════════════════════════════════════════════════════
                          SEÇÃO 8: MÉTODOS DE INTENSIFICAÇÃO
@@ -3435,15 +3264,14 @@ O campo "name" de cada treino DEVE seguir estas regras EXATAS:
 - Usar: "Empurrar" (NÃO "Push"), "Puxar" (NÃO "Pull"), "Pernas" (NÃO "Legs")
 
 ### REGRA CRÍTICA PARA SUPERIORES/INFERIORES:
-- Split de 4 dias (rotinas diferentes): use EXATAMENTE "Superiores A", "Inferiores A", "Superiores B", "Inferiores B".
-- Nos outros splits (rotina fixa): "Superiores" e "Inferiores", SEM letra.
+- Use EXATAMENTE os nomes da "Estrutura" do split: com letra (A, B, C) quando o tipo de treino aparece mais de uma vez na semana ("Superiores A", "Inferiores B", "Full Body C"), sem letra quando aparece uma vez só.
 
 ### Exemplos CORRETOS de nomes:
   - "Empurrar A (Força)" ou "Empurrar A"
   - "Puxar B (Hipertrofia)" ou "Puxar B"
   - "Pernas A (Metabólico)" ou "Pernas A"
-  - "Superiores" e "Inferiores" (sem letra) quando a rotina é fixa
-  - "Superiores A", "Inferiores A", "Superiores B", "Inferiores B" SOMENTE no split de 4 dias (rotinas diferentes)
+  - "Superiores A", "Inferiores B", "Full Body C" quando o tipo de treino aparece mais de uma vez na semana
+  - "Superiores", "Inferiores", "Full Body" (sem letra) quando aparece uma vez só
   - "Full Body" (SEM letra quando é o único tipo de treino na semana)
   - "Full Body A" e "Full Body B" (COM letra apenas quando há variantes A/B alternando)
 
@@ -3451,7 +3279,7 @@ O campo "name" de cada treino DEVE seguir estas regras EXATAS:
   - "Push A", "Pull B", "Legs A" ❌
   - "Upper A", "Lower B" ❌
   - "Superior A", "Inferior B" ❌ (singular não é aceito)
-  - "Superiores A", "Inferiores B" fora do split de 4 dias ❌
+
 
 ## OBRIGATÓRIO:
 1. Retorne APENAS o JSON, sem texto adicional

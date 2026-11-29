@@ -451,7 +451,7 @@ O plano passa por uma conferência automática que REPROVA o que violar os ponto
 7. INICIANTE: no primeiro ciclo, 8–12 repetições, exercício estável (máquina, cabo, halter apoiado), sem salto.
 8. BASE EM PESO LIVRE, máquina como complemento — salvo se a aluna preferir máquinas.
 10. NO MÁXIMO 4 SÉRIES POR EXERCÍCIO em uma sessão. Para fechar o volume de um grupo, use dois exercícios (ex.: stiff + flexora; agachamento + búlgaro), nunca 5 séries do mesmo.
-11. ROTINAS DIFERENTES COM 4 DIAS: os dois dias do mesmo tipo NÃO precisam repetir os exercícios. Monte até 4 rotinas (Superiores A, Inferiores A, Superiores B, Inferiores B) com os mesmos grupos e padrões, trocando o exercício pela mesma família, ângulo ou implemento. Isto prevalece sobre qualquer trecho de "ROTINA FIXA" mais abaixo.
+11. ROTINAS DIFERENTES: em qualquer frequência semanal, os dias do mesmo tipo NÃO precisam repetir os exercícios. Monte uma rotina por dia (ex. com 4 dias: Superiores A, Inferiores A, Superiores B, Inferiores B) com os mesmos grupos e padrões; prefira variar o exercício pela mesma família, ângulo ou implemento, mas um exercício pode se repetir quando for a melhor opção do catálogo. Isto prevalece sobre qualquer trecho de "rotina fixa" ou "exercícios idênticos" mais abaixo.
 12. "notes" e "warnings" SÃO LIDOS PELA ALUNA: escreva só orientação de execução e segurança, em linguagem simples. NUNCA escreva "crédito", "volume indireto", contagem de séries por grupo nem justificativa de prescrição.
 9. SESSÃO DE 30 MIN (modelo Time Efficient da Fabrik) — hipertrofia É possível; a frequência fecha o volume:
    - Aluna treinada: pode usar drop set ou myo-reps na última série de máquina/cabo (regra 5) para ganhar volume efetivo no pouco tempo.
