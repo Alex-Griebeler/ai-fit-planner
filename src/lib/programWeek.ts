@@ -39,7 +39,8 @@ export function getWeekInstruction(progressionPlan: unknown, week: number): stri
   const text = (progressionPlan as Record<string, unknown>)[`week${week}`];
   if (typeof text !== 'string' || !text.trim()) return null;
   // "Ciclo 1, semana 3 (intensificação): pare quando…" → só a orientação; o número da semana já está no título
-  return text.replace(/^Ciclo\s*\d+,\s*semana\s*\d+\s*(\([^)]*\))?\s*:\s*/i, '').trim();
+  const body = text.replace(/^Ciclo\s*\d+,\s*semana\s*\d+\s*(\([^)]*\))?\s*:\s*/i, '').trim();
+  return body.charAt(0).toUpperCase() + body.slice(1);
 }
 
 /** Nome curto da fase: "calibragem", "consolidação"… */
