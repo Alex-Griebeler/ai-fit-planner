@@ -2364,6 +2364,60 @@ function getInjuryAdaptationRules(area: string): string {
 //                          SYSTEM PROMPT (ATUALIZADO)
 // ═══════════════════════════════════════════════════════════════════════════════
 
+const ALEX_DEFAULT_MODEL = "google/gemini-2.5-flash";
+const ALEX_TEST_USER_IDS = new Set(["5da0b99b-1118-4179-8d4d-12df3ae1b1c3"]);
+const ALEX_TEST_MODELS = new Set([
+  "google/gemini-2.5-flash", "google/gemini-3-flash-preview", "google/gemini-3.1-flash-lite", "google/gemini-3.8-flash",
+  "google/gemini-4-hydrogen", "openai/gpt-6-luna", "openai/gpt-6.1-terra", "openai/gpt-5.6-luna",
+  "anthropic/claude-haiku-5-5", "anthropic/claude-sonnet-5-5",
+]);
+
+/** Chama o modelo pelo gateway do Lovable e devolve o texto. Anthropic usa a superfície "messages". */
+async function callAlexModel(
+  model: string,
+  messages: { role: string; content: string }[],
+  apiKey: string,
+  timeoutMs: number,
+): Promise<{ content: string; usage: unknown }> {
+  const signal = AbortSignal.timeout(timeoutMs);
+  if (model.startsWith("anthropic/")) {
+    const system = messages.filter((m) => m.role === "system").map((m) => m.content).join("\n\n");
+    const rest = messages.filter((m) => m.role !== "system");
+    const res = await fetch("https://ai.gateway.lovable.dev/v1/messages", {
+      method: "POST",
+      signal,
+      headers: { "Content-Type": "application/json", "Authorization": `Bearer ${apiKey}`, "x-api-key": apiKey, "anthropic-version": "2023-06-01" },
+      body: JSON.stringify({ model, max_tokens: 16000, system, messages: rest }),
+    });
+    if (!res.ok) {
+      console.error("AI API error:", await res.text());
+      throw new Error(`AI request failed: ${res.status}`);
+    }
+    const data = await res.json();
+    // deno-lint-ignore no-explicit-any
+    const text = (data.content ?? []).filter((b: any) => b?.type === "text").map((b: any) => b.text).join("");
+    return { content: text, usage: data.usage };
+  }
+  const res = await fetch("https://ai.gateway.lovable.dev/v1/chat/completions", {
+    method: "POST",
+    signal,
+    headers: { "Content-Type": "application/json", "Authorization": `Bearer ${apiKey}` },
+    body: JSON.stringify({
+      model,
+      messages,
+      response_format: { type: "json_object" },
+      ...(model.startsWith("google/") ? { temperature: 0.2 } : {}),
+      max_tokens: 32000,
+    }),
+  });
+  if (!res.ok) {
+    console.error("AI API error:", await res.text());
+    throw new Error(`AI request failed: ${res.status}`);
+  }
+  const data = await res.json();
+  return { content: data.choices?.[0]?.message?.content ?? "", usage: data.usage };
+}
+
 const SYSTEM_PROMPT = `Você é um prescritor de exercícios físicos altamente qualificado para academias low-cost. Você DEVE gerar planos de treino personalizados seguindo RIGOROSAMENTE TODAS as diretrizes técnicas abaixo. NUNCA ignore uma regra.
 
 IMPORTANTE: TODO o output (planName, description, notes, etc.) DEVE ser em PORTUGUÊS BRASILEIRO.
@@ -3429,7 +3483,17 @@ serve(async (req) => {
     console.log(`Rate limit check passed: ${rateLimitData[0].remaining} requests remaining`);
 
     // === INPUT VALIDATION ===
-    const { userData } = await req.json();
+    const requestBody = await req.json();
+    const { userData } = requestBody;
+    // Bancada de teste (só a conta de teste do treinador): escolher o modelo e limitar tentativas para medir.
+    const alexIsTestUser = ALEX_TEST_USER_IDS.has(userId);
+    const alexModel = alexIsTestUser && typeof requestBody?.testModel === "string" && ALEX_TEST_MODELS.has(requestBody.testModel)
+      ? requestBody.testModel as string
+      : ALEX_DEFAULT_MODEL;
+    const alexMaxAttempts = alexIsTestUser && Number.isInteger(requestBody?.testMaxAttempts)
+      ? Math.min(Math.max(requestBody.testMaxAttempts, 1), ALEX_MAX_ATTEMPTS)
+      : ALEX_MAX_ATTEMPTS;
+    const alexDiagnostics: { attempt: number; ms: number; blocking: string[] | null; error?: string; usage?: unknown }[] = [];
     
     const validationResult = OnboardingSchema.safeParse(userData);
     if (!validationResult.success) {
@@ -3614,37 +3678,19 @@ serve(async (req) => {
     const ALEX_TIME_BUDGET_MS = 60_000; // não começar nova tentativa depois disso
     const ALEX_TOTAL_LIMIT_MS = 135_000; // a edge function corta em ~150 s
 
-    for (let alexAttempt = 1; alexAttempt <= ALEX_MAX_ATTEMPTS; alexAttempt++) {
+    let alexAttemptStartedAt = Date.now();
+    let alexAttemptUsage: unknown = undefined;
+    for (let alexAttempt = 1; alexAttempt <= alexMaxAttempts; alexAttempt++) {
      let content = "";
      try {
       // === CALL AI ===
       console.log("Calling Lovable AI for user:", userId);
 
       const alexRemainingMs = ALEX_TOTAL_LIMIT_MS - (Date.now() - alexStartedAt);
-      const aiResponse = await fetch("https://ai.gateway.lovable.dev/v1/chat/completions", {
-        method: "POST",
-        signal: AbortSignal.timeout(Math.max(10_000, alexRemainingMs)),
-        headers: {
-          "Content-Type": "application/json",
-          "Authorization": `Bearer ${LOVABLE_API_KEY}`,
-        },
-        body: JSON.stringify({
-          model: "google/gemini-2.5-flash",
-          messages: aiMessages,
-          response_format: { type: "json_object" },
-          temperature: 0.2,
-          max_tokens: 32000,
-        }),
-      });
-
-      if (!aiResponse.ok) {
-        const errorText = await aiResponse.text();
-        console.error("AI API error:", errorText);
-        throw new Error(`AI request failed: ${aiResponse.status}`);
-      }
-
-      const aiData = await aiResponse.json();
-      content = aiData.choices?.[0]?.message?.content;
+      alexAttemptStartedAt = Date.now();
+      const aiResult = await callAlexModel(alexModel, aiMessages, LOVABLE_API_KEY, Math.max(10_000, alexRemainingMs));
+      content = aiResult.content;
+      alexAttemptUsage = aiResult.usage;
 
       if (!content) {
         throw new Error("No content in AI response");
@@ -3828,7 +3874,8 @@ serve(async (req) => {
 
      } catch (attemptError) {
       console.error(`[ALEX] Tentativa ${alexAttempt} falhou:`, attemptError instanceof Error ? attemptError.message : attemptError);
-      if (alexBest || alexAttempt >= ALEX_MAX_ATTEMPTS || Date.now() - alexStartedAt > ALEX_TIME_BUDGET_MS) {
+      alexDiagnostics.push({ attempt: alexAttempt, ms: Date.now() - alexAttemptStartedAt, blocking: null, error: attemptError instanceof Error ? attemptError.message : String(attemptError), usage: alexAttemptUsage });
+      if (alexBest || alexAttempt >= alexMaxAttempts || Date.now() - alexStartedAt > ALEX_TIME_BUDGET_MS) {
         if (alexBest) break;
         throw attemptError;
       }
@@ -3837,6 +3884,7 @@ serve(async (req) => {
 
       const alexCheck = checkAlexRules(workoutPlan, alexCtx);
       console.log(`[ALEX] Tentativa ${alexAttempt}: ${alexCheck.blocking.length} bloqueio(s)`, alexCheck.blocking);
+      alexDiagnostics.push({ attempt: alexAttempt, ms: Date.now() - alexAttemptStartedAt, blocking: alexCheck.blocking, usage: alexAttemptUsage });
       if (!alexBest || alexCheck.blocking.length < alexBest.alex.blocking.length) {
         alexBest = { plan: workoutPlan, validation: validationWarnings, alex: alexCheck, attempt: alexAttempt };
       }
@@ -3862,6 +3910,7 @@ serve(async (req) => {
       notes: alexBest.alex.notes,
       volumeWithCredits: alexBest.alex.volume.credited,
       goalNotice: alexGoalRule.notice,
+      ...(alexIsTestUser ? { model: alexModel, attempts: alexDiagnostics, totalMs: Date.now() - alexStartedAt } : {}),
     };
     if (alexGoalRule.notice) {
       validationWarnings.warnings.push(alexGoalRule.notice);
