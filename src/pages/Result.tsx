@@ -198,8 +198,8 @@ export default function Result() {
         throw new Error('Descreva sua condição/lesão com pelo menos 10 caracteres.');
       }
 
-      // Timeout de segurança: se a geração passar de 45s, abortamos para evitar tela presa
-      const GENERATION_TIMEOUT_MS = 45_000;
+      // Timeout de segurança: a geração pode fazer até 3 tentativas (regras do treinador, teto de 135s no servidor)
+      const GENERATION_TIMEOUT_MS = 140_000;
       const invokePromise = supabase.functions.invoke(
         'generate-workout',
         { body: { userData: sanitizedUserData } }
