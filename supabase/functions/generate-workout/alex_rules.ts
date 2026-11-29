@@ -161,6 +161,7 @@ export const ALEX_MIN_WEEKLY_DIRECT_SETS_HYPERTROPHY = 58;
  * e só o core cede: core = 10 − o que falta, nunca abaixo de 6.
  */
 export const ALEX_CORE_MIN_FLOOR = 6;
+export const ALEX_BEGINNER_DIRECT_GLUTE_SETS = 4;
 /** Sessão de 30 min: aquecimento de no máximo 3 min (decisão do Alex, 29/11). */
 export const ALEX_WARMUP_MAX_MINUTES_30 = 3;
 /** Nenhum exercício com mais de 4 séries na sessão: o volume se divide entre exercícios (decisão do Alex, 29/11). */
@@ -169,8 +170,8 @@ export const ALEX_MAX_SETS_PER_EXERCISE = 4;
 const INTERNAL_JARGON = /(\bcreditos?\b|volume indireto|trabalho indireto)/;
 
 /** Mínimo de core que cabe na semana; null = os mínimos não cabem (viram aviso). */
-export function coreMinimumFor(weeklyCapacity: number): number | null {
-  const missing = ALEX_MIN_WEEKLY_DIRECT_SETS_HYPERTROPHY - weeklyCapacity;
+export function coreMinimumFor(weeklyCapacity: number, extraDirectSets = 0): number | null {
+  const missing = ALEX_MIN_WEEKLY_DIRECT_SETS_HYPERTROPHY + extraDirectSets - weeklyCapacity;
   if (missing <= 0) return ALEX_LARGE_MIN;
   const core = ALEX_LARGE_MIN - missing;
   return core >= ALEX_CORE_MIN_FLOOR ? core : null;
@@ -222,7 +223,10 @@ export function checkAlexRules(plan: any, ctx: AlexCheckContext): AlexCheckResul
   const strict = ctx.goal === "hypertrophy";
   // Se o tempo × dias não comporta os mínimos, a falta vira aviso para o treinador decidir (não trava).
   const weeklyCapacity = ctx.maxSetsPerSession * ctx.trainingDaysCount;
-  const coreMin = coreMinimumFor(weeklyCapacity);
+  // Iniciante não usa búlgaro (menos complexidade): o glúteo fecha com stiff (6) + 4 séries diretas em máquina,
+  // que ocupam lugar na semana. Se faltar espaço, é o core que cede.
+  const beginnerGluteSets = ctx.experienceLevel === "beginner" ? ALEX_BEGINNER_DIRECT_GLUTE_SETS : 0;
+  const coreMin = coreMinimumFor(weeklyCapacity, beginnerGluteSets);
   const feasible = coreMin !== null;
   const minimumIssues = feasible ? blocking : notes;
   if (strict && feasible && coreMin < ALEX_LARGE_MIN) {
@@ -448,15 +452,15 @@ O plano passa por uma conferência automática que REPROVA o que violar os ponto
 5. INTENSIDADE ("intensity") de cada exercício = a da SEMANA 1: "2-3 RR". NUNCA prescrever falha, drop set, rest-pause nem método até a falha.
    ÚNICA EXCEÇÃO: aluna INTERMEDIÁRIA ou AVANÇADA em sessão de 30 MIN pode ter DROP SET ou MYO-REPS (até a falha) SÓ NA ÚLTIMA SÉRIE de exercício em MÁQUINA ou CABO (equipamento do catálogo). Escreva em "notes" EXATAMENTE começando com "Última série:" (ex.: "Última série: drop set"). Sem a palavra "Última série", o plano é reprovado. Nunca em peso livre, nunca rest-pause, nunca para iniciante.
 6. PROGRESSÃO: 8 semanas = 2 ciclos de 4 semanas (calibragem, consolidação, intensificação, choque controlado). NÃO existe semana de deload nem "pico perto da falha". O campo progressionPlan será preenchido pelo sistema; você pode deixá-lo com textos curtos.
-7. INICIANTE: no primeiro ciclo, 8–12 repetições, exercício estável (máquina, cabo, halter apoiado), sem salto.
+7. INICIANTE — menos variação e menos complexidade: 8–12 repetições, exercício estável (máquina, cabo, halter apoiado), sem salto, sem unilateral complexo (búlgaro, afundo). Os dias do mesmo tipo REPETEM a mesma rotina (mesmos exercícios); a regra 11 NÃO vale para iniciante. O glúteo da iniciante fecha com stiff com halter + série direta em máquina (elevação pélvica na máquina, glúteo na máquina); se as séries não couberem na semana, o core cede (a conferência informa o mínimo).
 8. BASE EM PESO LIVRE, máquina como complemento — salvo se a aluna preferir máquinas.
 10. NO MÁXIMO 4 SÉRIES POR EXERCÍCIO em uma sessão. Para fechar o volume de um grupo, use dois exercícios (ex.: stiff + flexora; agachamento + búlgaro), nunca 5 séries do mesmo.
-11. ROTINAS DIFERENTES: em qualquer frequência semanal, os dias do mesmo tipo NÃO precisam repetir os exercícios. Monte uma rotina por dia (ex. com 4 dias: Superiores A, Inferiores A, Superiores B, Inferiores B) com os mesmos grupos e padrões; prefira variar o exercício pela mesma família, ângulo ou implemento, mas um exercício pode se repetir quando for a melhor opção do catálogo. Isto prevalece sobre qualquer trecho de "rotina fixa" ou "exercícios idênticos" mais abaixo.
+11. ROTINAS DIFERENTES (intermediária e avançada): em qualquer frequência semanal, os dias do mesmo tipo NÃO precisam repetir os exercícios. Monte uma rotina por dia (ex. com 4 dias: Superiores A, Inferiores A, Superiores B, Inferiores B) com os mesmos grupos e padrões; prefira variar o exercício pela mesma família, ângulo ou implemento, mas um exercício pode se repetir quando for a melhor opção do catálogo. Isto prevalece sobre qualquer trecho de "rotina fixa" ou "exercícios idênticos" mais abaixo.
 12. "notes" e "warnings" SÃO LIDOS PELA ALUNA: escreva só orientação de execução e segurança, em linguagem simples. NUNCA escreva "crédito", "volume indireto", contagem de séries por grupo nem justificativa de prescrição.
 9. SESSÃO DE 30 MIN (modelo Time Efficient da Fabrik) — hipertrofia É possível; a frequência fecha o volume:
    - Aluna treinada: pode usar drop set ou myo-reps na última série de máquina/cabo (regra 5) para ganhar volume efetivo no pouco tempo.
    - Aquecimento curto (no máximo 3 min). Parte principal em PARES A1/A2 (superset agonista–antagonista, ex.: empurrar + puxar, joelho + quadril), descanso 60–90 s no par principal e 45–60 s nos auxiliares.
-   - Cada sessão com pelo menos 3 padrões (agachar, dobrar o quadril, empurrar, puxar, afundo, carregar); a semana cobre os 6.
+   - Cada sessão com pelo menos 3 padrões (agachar, dobrar o quadril, empurrar, puxar, afundo, carregar); a semana cobre os 6 (iniciante: sem afundo; cobre os outros).
    - Priorize os grupos grandes e os exercícios que dão crédito (supino/flexão, remada/puxada, búlgaro, stiff) para fechar ombro, braço, glúteo e cintura escapular sem série isolada.
    - Aquecimento: "duration" de no máximo 3 min (ex.: "3 min"); acima de 3 reprova.
    - Conta da semana: peito 10 + costas 12 + quadríceps 10 + posteriores 10 + core 10 + panturrilha 6 = 58 séries diretas. Glúteo, ombro, bíceps, tríceps e cintura escapular fecham por CRÉDITO, sem gastar série.

@@ -427,6 +427,33 @@ const SPLIT_RULES_BY_PATTERN: Record<string, Record<string, SplitRule>> = {
     ["Empurrar A", "Puxar A", "Inferiores A", "Empurrar B", "Puxar B", "Inferiores B"]),
 };
 
+// Iniciante (decisão do Alex, 29/11): menos variação e menos complexidade.
+// Os dias do mesmo tipo repetem a MESMA rotina, com exercícios simples e estáveis.
+const BEGINNER_FIXED_INSTRUCTION =
+  "INICIANTE — ROTINA REPETIDA: os dias do mesmo tipo têm EXATAMENTE os mesmos exercícios, séries e repetições (ela aprende poucos movimentos e progride na carga). " +
+  "Exercícios simples e estáveis: máquina, cabo e halter com apoio. Sem exercício unilateral complexo (búlgaro, afundo), sem barra livre nas costas, sem método avançado. " +
+  "Use EXATAMENTE os nomes de treino da Estrutura (sem letras).";
+
+const BEGINNER_DAY_STRUCTURE: Record<string, string[]> = {
+  "1": ["Full Body"],
+  "2": ["Full Body", "Full Body"],
+  "3": ["Full Body", "Full Body", "Full Body"],
+  "4": ["Superiores", "Inferiores", "Superiores", "Inferiores"],
+  "5": ["Superiores", "Inferiores", "Empurrar", "Puxar", "Inferiores"],
+  "6": ["Empurrar", "Puxar", "Inferiores", "Empurrar", "Puxar", "Inferiores"],
+};
+
+function beginnerSplit(freqKey: string): SplitRule {
+  const dayStructure = BEGINNER_DAY_STRUCTURE[freqKey] || BEGINNER_DAY_STRUCTURE["3"];
+  return {
+    split: [...new Set(dayStructure)].join(" / ") + " (rotina repetida)",
+    description: "Iniciante: poucos exercícios, os mesmos em cada dia do mesmo tipo",
+    dayStructure,
+    specialInstruction: BEGINNER_FIXED_INSTRUCTION,
+    isFixedRoutine: true,
+  };
+}
+
 function getPatternLabel(pattern: 'alternating' | 'consecutive' | 'mixed'): string {
   const labels = {
     alternating: 'ALTERNADOS',
@@ -462,6 +489,13 @@ function getSplitRule(params: GetSplitRuleParams): SplitRule {
   // - 6x/semana: PPL FIXO (cada tipo repete idêntico)
   // ═══════════════════════════════════════════════════════════════════════════════
   
+  // Iniciante: rotina repetida e simples (decisão do Alex, 29/11)
+  if (experienceLevel === 'beginner') {
+    const beginnerRule = beginnerSplit(freqKey);
+    console.log(`[SPLIT] Iniciante, Freq: ${freqKey}, Split: ${beginnerRule.split}, IsFixed: true`);
+    return beginnerRule;
+  }
+
   // Caso especial: 3x/semana intermediário+ com padrão misto usa Híbrido FB+Sup+Inf
   if (trainingDays.length === 3 && level !== 'beginner' && dayPattern.pattern === 'mixed') {
     return SPLIT_RULES_BY_PATTERN["3"].mixed;
@@ -2079,8 +2113,8 @@ function validateWorkoutPlan(
   // Check consistency within each group
   for (const [label, workouts] of workoutsByLabel.entries()) {
     if (workouts.length <= 1) continue; // Only one workout with this label, no consistency check needed
-    // Rotinas A/B/C podem ter exercícios diferentes (decisão do Alex, 29/11): não exige dias idênticos.
-    if (workouts.length > 0) continue;
+    // Só a iniciante repete a mesma rotina; intermediária e avançada têm rotinas A/B/C diferentes (decisão do Alex, 29/11).
+    if (userData.experienceLevel !== "beginner") continue;
     
     const referenceWorkout = workouts[0];
     const referenceExercises = (referenceWorkout.exercises || []).map((ex: any) => ex.name?.toLowerCase().trim());
@@ -3085,6 +3119,11 @@ Os dias do mesmo tipo NÃO precisam repetir os exercícios, em qualquer frequên
 - O volume semanal de cada grupo é a SOMA de todos os dias.
 - Use EXATAMENTE os nomes de treino da "Estrutura" informada no split.
 
+## EXCEÇÃO — INICIANTE: MENOS VARIAÇÃO E MENOS COMPLEXIDADE
+- Os dias do mesmo tipo REPETEM a mesma rotina (mesmos exercícios, séries e repetições); nomes sem letra.
+- Exercícios simples e estáveis: máquina, cabo e halter com apoio. Sem unilateral complexo, sem barra livre nas costas, sem método avançado.
+- Progressão pela carga, não pela troca de exercício.
+
 ## progressionPlan:
 
 O campo progressionPlan DEVE refletir progressão via CARGA:
@@ -3181,7 +3220,7 @@ Retorne APENAS um JSON válido com esta estrutura EXATA:
   "workouts": [
     {
       "day": "Dia da semana",
-      "name": "Nome do treino em PORTUGUÊS (ex: 'Empurrar A', 'Puxar B', 'Pernas A', 'Superior A', 'Full Body B')",
+      "name": "Nome do treino: EXATAMENTE o nome da Estrutura do split (ex: 'Superiores A', 'Inferiores B', 'Full Body C'; iniciante: 'Superiores', 'Inferiores', 'Full Body')",
       "focus": "Grupos musculares principais separados por ' • ' (ex: 'Peitoral • Ombros • Tríceps')",
       "muscleGroups": ["Peitoral", "Ombros", "Tríceps"],
       "estimatedDuration": "XX min",
@@ -3264,13 +3303,13 @@ O campo "name" de cada treino DEVE seguir estas regras EXATAS:
 - Usar: "Empurrar" (NÃO "Push"), "Puxar" (NÃO "Pull"), "Pernas" (NÃO "Legs")
 
 ### REGRA CRÍTICA PARA SUPERIORES/INFERIORES:
-- Use EXATAMENTE os nomes da "Estrutura" do split: com letra (A, B, C) quando o tipo de treino aparece mais de uma vez na semana ("Superiores A", "Inferiores B", "Full Body C"), sem letra quando aparece uma vez só.
+- Use EXATAMENTE os nomes da "Estrutura" do split, que já vem pronta: com letra (A, B, C) quando há rotinas diferentes do mesmo tipo ("Superiores A", "Inferiores B", "Full Body C"); sem letra quando o tipo aparece uma vez só OU quando a aluna é iniciante (rotina repetida: "Superiores", "Inferiores", "Full Body").
 
 ### Exemplos CORRETOS de nomes:
   - "Empurrar A (Força)" ou "Empurrar A"
   - "Puxar B (Hipertrofia)" ou "Puxar B"
   - "Pernas A (Metabólico)" ou "Pernas A"
-  - "Superiores A", "Inferiores B", "Full Body C" quando o tipo de treino aparece mais de uma vez na semana
+  - "Superiores A", "Inferiores B", "Full Body C" quando a Estrutura do split traz letras
   - "Superiores", "Inferiores", "Full Body" (sem letra) quando aparece uma vez só
   - "Full Body" (SEM letra quando é o único tipo de treino na semana)
   - "Full Body A" e "Full Body B" (COM letra apenas quando há variantes A/B alternando)

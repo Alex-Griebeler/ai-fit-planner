@@ -248,3 +248,15 @@ Deno.test("filtro de conversa interna não pega 'descrédito'", () => {
   const r = checkAlexRules(plan, { ...ctx4x30, maxSetsPerSession: 15 });
   assertEquals(r.blocking.length, 0, r.blocking.join("\n"));
 });
+
+Deno.test("iniciante 4 × 15: glúteo com stiff + máquina, core cede para 8", () => {
+  assertEquals(coreMinimumFor(60, 4), 8);
+  const day = (name: string, exs: ReturnType<typeof ex>[]) => ({ name, warmup: { duration: "3 min" }, exercises: exs });
+  const upper = () => day("Superiores", [ex("Puxada", "Costas", 3), ex("Remada", "Costas", 3), ex("Supino", "Peito", 3), ex("Supino 30", "Peito", 2), ex("Abdominal", "Core", 4, "12-15")]);
+  const lower = () => day("Inferiores", [ex("Leg press inclinado", "Quadríceps", 3), ex("Agachamento", "Quadríceps", 2), ex("Stiff", "Posterior de coxa", 3),
+    ex("Mesa flexora", "Posterior de coxa", 2), ex("Glúteo na máquina", "Glúteos", 2), ex("Panturrilha", "Panturrilhas", 3, "12-15")]);
+  const names = new Set([...ctx4x30.catalogNames, "glúteo na máquina"]);
+  const r = checkAlexRules({ workouts: [upper(), lower(), upper(), lower()] }, { ...ctx4x30, maxSetsPerSession: 15, experienceLevel: "beginner", catalogNames: names });
+  assertEquals(r.blocking.length, 0, r.blocking.join("\n"));
+  assertEquals(r.volume.credited.glutes, 10);
+});
