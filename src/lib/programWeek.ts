@@ -26,8 +26,16 @@ export function getProgramWeek(firstSessionAt: string | null | undefined, now: D
 }
 
 /** Texto da semana dentro do plano gerado (week1…week8). Planos antigos só têm texto corrido ou 4 semanas. */
+/** Só planos com as 8 semanas escritas (week1…week8) usam a semana do programa. */
+export function hasEightWeeks(progressionPlan: unknown): boolean {
+  if (!progressionPlan || typeof progressionPlan !== 'object') return false;
+  const plan = progressionPlan as Record<string, unknown>;
+  return Array.from({ length: PROGRAM_WEEKS }, (_, i) => plan[`week${i + 1}`])
+    .every((text) => typeof text === 'string' && text.trim().length > 0);
+}
+
 export function getWeekInstruction(progressionPlan: unknown, week: number): string | null {
-  if (!progressionPlan || typeof progressionPlan !== 'object') return null;
+  if (!hasEightWeeks(progressionPlan)) return null;
   const text = (progressionPlan as Record<string, unknown>)[`week${week}`];
   if (typeof text !== 'string' || !text.trim()) return null;
   // "Ciclo 1, semana 3 (intensificação): pare quando…" → só a orientação; o número da semana já está no título
@@ -36,7 +44,7 @@ export function getWeekInstruction(progressionPlan: unknown, week: number): stri
 
 /** Nome curto da fase: "calibragem", "consolidação"… */
 export function getWeekPhase(progressionPlan: unknown, week: number): string | null {
-  if (!progressionPlan || typeof progressionPlan !== 'object') return null;
+  if (!hasEightWeeks(progressionPlan)) return null;
   const text = (progressionPlan as Record<string, unknown>)[`week${week}`];
   if (typeof text !== 'string') return null;
   const match = text.match(/^Ciclo\s*\d+,\s*semana\s*\d+\s*\(([^)]*)\)/i);
