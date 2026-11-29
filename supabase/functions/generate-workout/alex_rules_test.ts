@@ -1,5 +1,6 @@
 import { assert, assertEquals } from "https://deno.land/std@0.168.0/testing/asserts.ts";
 import {
+  repairAlexPlan,
   applyAlexGoalRule,
   buildAlexProgressionPlan,
   checkAlexRules,
@@ -281,4 +282,68 @@ Deno.test("dia com dois exercícios de posteriores exige flexora; um só não ex
 Deno.test("remada classificada como cintura escapular no catálogo conta como remada", () => {
   const plan = { workouts: [{ name: "Superiores", exercises: [ex("Remada", "Costas", 3), ex("Remada sentado peg. aberta", "Cintura Escapular", 4)] }] };
   assertEquals(countVolumeWithCredits(plan).rowSets, 7);
+});
+
+// ── Conserto determinístico ──────────────────────────────────────────────────
+const repairCtx = {
+  ...ctx4x30,
+  maxSetsPerSession: 15,
+  catalogNames: new Set([...ctx4x30.catalogNames, "stiff com halter", "cadeira flexora simultânea", "elevação pélvica na máquina"]),
+  catalogGroups: new Map([
+    ["puxada", "Costas"], ["remada", "Costas"], ["supino", "Peito"], ["supino 30", "Peito"], ["abdominal", "Core"],
+    ["agachamento", "Quadríceps"], ["agachamento búlgaro", "Quadríceps"], ["leg press inclinado", "Quadríceps"],
+    ["stiff", "Posteriores de Coxa"], ["stiff com halter", "Posteriores de Coxa"], ["mesa flexora", "Posteriores de Coxa"],
+    ["cadeira flexora simultânea", "Posteriores de Coxa"], ["panturrilha", "Panturrilhas"], ["elevação pélvica na máquina", "Glúteos"],
+  ]),
+  catalogOriginalNames: new Map([["mesa flexora", "Mesa flexora"], ["cadeira flexora simultânea", "Cadeira flexora simultânea"], ["agachamento búlgaro", "Agachamento búlgaro"]]),
+};
+
+Deno.test("conserto: plano real de hoje (dois stiffs, sem búlgaro) passa sem nova geração", () => {
+  const plan = fourDayPlan({ quadSecond: "Leg press inclinado", warmup: "5 min", core: [3, 2] });
+  // deno-lint-ignore no-explicit-any
+  for (const i of [1, 3]) (plan.workouts[i].exercises as any[])[3].name = "Stiff com halter";
+  assert(checkAlexRules(plan, repairCtx).blocking.length >= 2);
+  const fixed = repairAlexPlan(plan, repairCtx);
+  const after = checkAlexRules(fixed.plan, repairCtx);
+  assertEquals(after.blocking.length, 0, after.blocking.join("\n") + "\n" + fixed.changes.join("\n"));
+  assert(fixed.changes.some((c) => c.includes("flexora")));
+  assert(fixed.changes.some((c) => c.includes("búlgaro")));
+  // não mexe no plano original
+  // deno-lint-ignore no-explicit-any
+  assertEquals((plan.workouts[1].exercises as any[])[3].name, "Stiff com halter");
+});
+
+Deno.test("conserto: costas abaixo de 1,2 × peito com sessões cheias", () => {
+  const ctx = { ...repairCtx, maxSetsPerSession: 20, sessionDuration: "45min" };
+  const upper = (rows: number) => ({ name: "Superiores", exercises: [ex("Puxada", "Costas", 3), ex("Remada", "Costas", rows), ex("Supino", "Peito", 3), ex("Supino 30", "Peito", 3), ex("Abdominal", "Core", 4, "12-15"), ex("Agachamento", "Quadríceps", 0)] });
+  const lower = () => ({ name: "Inferiores", exercises: [ex("Agachamento", "Quadríceps", 3), ex("Agachamento búlgaro", "Quadríceps", 3), ex("Stiff", "Posterior de coxa", 3), ex("Mesa flexora", "Posterior de coxa", 3), ex("Panturrilha", "Panturrilhas", 3, "12-15"), ex("Abdominal", "Core", 2, "12-15")] });
+  const plan = { workouts: [upper(3), lower(), upper(2), lower()] };
+  const before = checkAlexRules(plan, ctx);
+  assert(before.blocking.some((b) => b.startsWith("Costas")), before.blocking.join("\n"));
+  const fixed = repairAlexPlan(plan, ctx);
+  const after = checkAlexRules(fixed.plan, ctx);
+  assertEquals(after.blocking.length, 0, after.blocking.join("\n") + "\n" + fixed.changes.join("\n"));
+  assert(after.volume.pullSets >= Math.ceil(after.volume.pushSets * 1.2));
+});
+
+Deno.test("conserto: mais de 4 séries, reps acima de 15, reserva baixa e sessão estourada", () => {
+  const plan = fourDayPlan({ quadSecond: "Agachamento búlgaro", warmup: "3 min", core: [3, 2] });
+  // deno-lint-ignore no-explicit-any
+  const up = plan.workouts[0].exercises as any[];
+  up[0].sets = 6; up[0].reps = "15-20"; up[0].intensity = "1 RR";
+  const fixed = repairAlexPlan(plan, repairCtx);
+  const after = checkAlexRules(fixed.plan, repairCtx);
+  assertEquals(after.blocking.length, 0, after.blocking.join("\n") + "\n" + fixed.changes.join("\n"));
+});
+
+Deno.test("conserto: plano já aprovado não muda", () => {
+  const plan = fourDayPlan({ quadSecond: "Agachamento búlgaro", warmup: "3 min", core: [3, 2] });
+  const fixed = repairAlexPlan(plan, repairCtx);
+  assertEquals(fixed.changes.length, 0, fixed.changes.join("\n"));
+});
+
+Deno.test("conserto: iniciante não recebe búlgaro", () => {
+  const plan = fourDayPlan({ quadSecond: "Leg press inclinado", warmup: "3 min", core: [3, 2] });
+  const fixed = repairAlexPlan(plan, { ...repairCtx, experienceLevel: "beginner" });
+  assert(!JSON.stringify(fixed.plan).toLowerCase().includes("búlgaro"));
 });

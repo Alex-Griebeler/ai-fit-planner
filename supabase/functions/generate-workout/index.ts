@@ -9,6 +9,7 @@ import {
   applyAlexGoalRule,
   buildAlexProgressionPlan,
   buildRetryMessage,
+  repairAlexPlan,
   checkAlexRules,
 } from "./alex_rules.ts";
 
@@ -2365,11 +2366,12 @@ function getInjuryAdaptationRules(area: string): string {
 // ═══════════════════════════════════════════════════════════════════════════════
 
 const ALEX_DEFAULT_MODEL = "google/gemini-2.5-flash";
+const ALEX_DEFAULT_REASONING: string | null = null;
 const ALEX_TEST_USER_IDS = new Set(["5da0b99b-1118-4179-8d4d-12df3ae1b1c3"]);
 const ALEX_TEST_MODELS = new Set([
   "google/gemini-2.5-flash", "google/gemini-3-flash-preview", "google/gemini-3.1-flash-lite", "google/gemini-3.8-flash",
   "google/gemini-4-hydrogen", "openai/gpt-6-luna", "openai/gpt-6.1-terra", "openai/gpt-5.6-luna",
-  "anthropic/claude-haiku-5-5", "anthropic/claude-sonnet-5-5",
+  "anthropic/claude-haiku-5-5", "anthropic/claude-sonnet-5-5", "openai/gpt-6.2-sol", "openai/gpt-5.4-mini", "google/gemini-4-argon",
 ]);
 
 /** Chama o modelo pelo gateway do Lovable e devolve o texto. Anthropic usa a superfície "messages". */
@@ -2378,6 +2380,7 @@ async function callAlexModel(
   messages: { role: string; content: string }[],
   apiKey: string,
   timeoutMs: number,
+  reasoningEffort: string | null = null,
 ): Promise<{ content: string; usage: unknown }> {
   const signal = AbortSignal.timeout(timeoutMs);
   if (model.startsWith("anthropic/")) {
@@ -2387,7 +2390,7 @@ async function callAlexModel(
       method: "POST",
       signal,
       headers: { "Content-Type": "application/json", "Authorization": `Bearer ${apiKey}`, "x-api-key": apiKey, "anthropic-version": "2023-06-01" },
-      body: JSON.stringify({ model, max_tokens: 16000, system, messages: rest }),
+      body: JSON.stringify({ model, max_tokens: 32000, system, messages: rest }),
     });
     if (!res.ok) {
       console.error("AI API error:", await res.text());
@@ -2396,7 +2399,8 @@ async function callAlexModel(
     const data = await res.json();
     // deno-lint-ignore no-explicit-any
     const text = (data.content ?? []).filter((b: any) => b?.type === "text").map((b: any) => b.text).join("");
-    return { content: text, usage: data.usage };
+    if (!text) throw new Error(`No content in AI response (messages): ${JSON.stringify(data).slice(0, 400)}`);
+    return { content: text, usage: { ...(data.usage ?? {}), stop_reason: data.stop_reason } };
   }
   const res = await fetch("https://ai.gateway.lovable.dev/v1/chat/completions", {
     method: "POST",
@@ -2407,6 +2411,7 @@ async function callAlexModel(
       messages,
       response_format: { type: "json_object" },
       ...(model.startsWith("google/") ? { temperature: 0.2 } : {}),
+      ...(reasoningEffort ? { reasoning_effort: reasoningEffort } : {}),
       max_tokens: 32000,
     }),
   });
@@ -2415,7 +2420,7 @@ async function callAlexModel(
     throw new Error(`AI request failed: ${res.status}`);
   }
   const data = await res.json();
-  return { content: data.choices?.[0]?.message?.content ?? "", usage: data.usage };
+  return { content: data.choices?.[0]?.message?.content ?? "", usage: { ...(data.usage ?? {}), finish_reason: data.choices?.[0]?.finish_reason } };
 }
 
 const SYSTEM_PROMPT = `Você é um prescritor de exercícios físicos altamente qualificado para academias low-cost. Você DEVE gerar planos de treino personalizados seguindo RIGOROSAMENTE TODAS as diretrizes técnicas abaixo. NUNCA ignore uma regra.
@@ -3493,7 +3498,11 @@ serve(async (req) => {
     const alexMaxAttempts = alexIsTestUser && Number.isInteger(requestBody?.testMaxAttempts)
       ? Math.min(Math.max(requestBody.testMaxAttempts, 1), ALEX_MAX_ATTEMPTS)
       : ALEX_MAX_ATTEMPTS;
-    const alexDiagnostics: { attempt: number; ms: number; blocking: string[] | null; error?: string; usage?: unknown }[] = [];
+    const alexReasoning = alexIsTestUser && ["none", "minimal", "low", "medium", "high"].includes(requestBody?.testReasoning)
+      ? requestBody.testReasoning as string
+      : ALEX_DEFAULT_REASONING;
+    const alexSkipRepair = alexIsTestUser && requestBody?.testSkipRepair === true;
+    const alexDiagnostics: { attempt: number; ms: number; blocking: string[] | null; rawBlocking?: string[]; repairs?: string[]; error?: string; usage?: unknown }[] = [];
     
     const validationResult = OnboardingSchema.safeParse(userData);
     if (!validationResult.success) {
@@ -3655,6 +3664,9 @@ serve(async (req) => {
       catalogEquipment: new Map(filteredExercises.map((e: { name: string; equipment: string | null }) =>
         [String(e.name).toLowerCase().trim(), String(e.equipment ?? "")] as [string, string]
       )),
+      catalogOriginalNames: new Map(filteredExercises.map((e: { name: string }) =>
+        [String(e.name).toLowerCase().trim(), String(e.name)] as [string, string]
+      )),
       catalogGroups: new Map(filteredExercises.map((e: { name: string; muscle_group: string }) =>
         [String(e.name).toLowerCase().trim(), String(e.muscle_group)] as [string, string]
       )),
@@ -3673,10 +3685,14 @@ serve(async (req) => {
       validation: typeof validationWarnings;
       alex: AlexCheckResult;
       attempt: number;
+      repairs: string[];
     } | null = null;
     const alexStartedAt = Date.now();
-    const ALEX_TIME_BUDGET_MS = 60_000; // não começar nova tentativa depois disso
-    const ALEX_TOTAL_LIMIT_MS = 135_000; // a edge function corta em ~150 s
+    // O cliente espera 140 s. O servidor fecha em 120 s (folga para rede e celular).
+    // Só começa nova tentativa se couber outra do tamanho da anterior dentro do teto.
+    const ALEX_TOTAL_LIMIT_MS = 120_000;
+    const alexHasTimeForRetry = (lastAttemptMs: number) =>
+      (Date.now() - alexStartedAt) + lastAttemptMs * 1.1 < ALEX_TOTAL_LIMIT_MS;
 
     let alexAttemptStartedAt = Date.now();
     let alexAttemptUsage: unknown = undefined;
@@ -3688,7 +3704,7 @@ serve(async (req) => {
 
       const alexRemainingMs = ALEX_TOTAL_LIMIT_MS - (Date.now() - alexStartedAt);
       alexAttemptStartedAt = Date.now();
-      const aiResult = await callAlexModel(alexModel, aiMessages, LOVABLE_API_KEY, Math.max(10_000, alexRemainingMs));
+      const aiResult = await callAlexModel(alexModel, aiMessages, LOVABLE_API_KEY, Math.max(10_000, alexRemainingMs), alexReasoning);
       content = aiResult.content;
       alexAttemptUsage = aiResult.usage;
 
@@ -3730,10 +3746,10 @@ serve(async (req) => {
             workoutPlan = JSON.parse(jsonMatch[0]);
             console.log("Successfully extracted JSON from wrapped response");
           } catch (secondParseError) {
-            throw new Error("AI response is not valid JSON");
+            throw new Error(alexIsTestUser ? `AI response is not valid JSON (len ${content.length}, fim: ${content.slice(-160)})` : "AI response is not valid JSON");
           }
         } else {
-          throw new Error("AI response is not valid JSON");
+          throw new Error(alexIsTestUser ? `AI response is not valid JSON (len ${content.length}, fim: ${content.slice(-160)})` : "AI response is not valid JSON");
         }
       }
 
@@ -3875,21 +3891,33 @@ serve(async (req) => {
      } catch (attemptError) {
       console.error(`[ALEX] Tentativa ${alexAttempt} falhou:`, attemptError instanceof Error ? attemptError.message : attemptError);
       alexDiagnostics.push({ attempt: alexAttempt, ms: Date.now() - alexAttemptStartedAt, blocking: null, error: attemptError instanceof Error ? attemptError.message : String(attemptError), usage: alexAttemptUsage });
-      if (alexBest || alexAttempt >= alexMaxAttempts || Date.now() - alexStartedAt > ALEX_TIME_BUDGET_MS) {
+      if (alexBest || alexAttempt >= alexMaxAttempts || !alexHasTimeForRetry(Date.now() - alexAttemptStartedAt)) {
         if (alexBest) break;
         throw attemptError;
       }
       continue;
      }
 
-      const alexCheck = checkAlexRules(workoutPlan, alexCtx);
-      console.log(`[ALEX] Tentativa ${alexAttempt}: ${alexCheck.blocking.length} bloqueio(s)`, alexCheck.blocking);
-      alexDiagnostics.push({ attempt: alexAttempt, ms: Date.now() - alexAttemptStartedAt, blocking: alexCheck.blocking, usage: alexAttemptUsage });
+      let alexCheck = checkAlexRules(workoutPlan, alexCtx);
+      const alexRawBlocking = alexCheck.blocking;
+      let alexRepairs: string[] = [];
+      if (alexCheck.blocking.length > 0 && !alexSkipRepair) {
+        // Conserto no código (aritmética de séries e trocas simples), sem nova geração.
+        const repaired = repairAlexPlan(workoutPlan, alexCtx);
+        const recheck = checkAlexRules(repaired.plan, alexCtx);
+        if (repaired.changes.length > 0 && recheck.blocking.length < alexCheck.blocking.length) {
+          workoutPlan = repaired.plan;
+          alexCheck = recheck;
+          alexRepairs = repaired.changes;
+        }
+      }
+      console.log(`[ALEX] Tentativa ${alexAttempt}: ${alexRawBlocking.length} bloqueio(s) da IA, ${alexCheck.blocking.length} após conserto`, alexCheck.blocking, alexRepairs);
+      alexDiagnostics.push({ attempt: alexAttempt, ms: Date.now() - alexAttemptStartedAt, blocking: alexCheck.blocking, rawBlocking: alexRawBlocking, repairs: alexRepairs, usage: alexAttemptUsage });
       if (!alexBest || alexCheck.blocking.length < alexBest.alex.blocking.length) {
-        alexBest = { plan: workoutPlan, validation: validationWarnings, alex: alexCheck, attempt: alexAttempt };
+        alexBest = { plan: workoutPlan, validation: validationWarnings, alex: alexCheck, attempt: alexAttempt, repairs: alexRepairs };
       }
       if (alexCheck.blocking.length === 0) break;
-      if (Date.now() - alexStartedAt > ALEX_TIME_BUDGET_MS) {
+      if (!alexHasTimeForRetry(Date.now() - alexAttemptStartedAt)) {
         console.warn("[ALEX] Sem tempo para nova tentativa; fica a melhor até aqui.");
         break;
       }
@@ -3909,6 +3937,7 @@ serve(async (req) => {
       pendingIssues: alexBest.alex.blocking,
       notes: alexBest.alex.notes,
       volumeWithCredits: alexBest.alex.volume.credited,
+      repairs: alexBest.repairs,
       goalNotice: alexGoalRule.notice,
       ...(alexIsTestUser ? { model: alexModel, attempts: alexDiagnostics, totalMs: Date.now() - alexStartedAt } : {}),
     };

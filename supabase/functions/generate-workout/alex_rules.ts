@@ -147,6 +147,7 @@ export interface AlexCheckContext {
   catalogNames: Set<string>;      // nomes do catálogo em minúsculas, sem espaços nas pontas
   catalogGroups?: Map<string, string>; // nome do catálogo (minúsculas) → muscle_group do catálogo
   catalogEquipment?: Map<string, string>; // nome do catálogo (minúsculas) → equipment do catálogo
+  catalogOriginalNames?: Map<string, string>; // nome em minúsculas → nome exato do catálogo (para trocas do conserto)
   sessionDuration?: string | null;
   trainingDaysCount: number;
 }
@@ -406,6 +407,260 @@ export function checkAlexRules(plan: any, ctx: AlexCheckContext): AlexCheckResul
 }
 
 /** Feedback para a nova tentativa da IA. */
+// ═══════════════════════════════════════════════════════════════════════════════
+//  CONSERTO DETERMINÍSTICO
+//  A IA erra a conta das séries e uma nova geração leva 40–130 s. O que é só aritmética
+//  (séries por exercício, por sessão, mínimos por grupo, puxar × empurrar, glúteo por crédito,
+//  flexora, reserva, repetições, aquecimento) é consertado aqui, sem nova geração.
+//  Não inventa exercício: só usa nomes do catálogo filtrado da aluna.
+// ═══════════════════════════════════════════════════════════════════════════════
+export interface AlexRepairResult {
+  // deno-lint-ignore no-explicit-any
+  plan: any;
+  changes: string[];
+}
+
+// deno-lint-ignore no-explicit-any
+export function repairAlexPlan(inputPlan: any, ctx: AlexCheckContext): AlexRepairResult {
+  // deno-lint-ignore no-explicit-any
+  const plan: any = JSON.parse(JSON.stringify(inputPlan ?? {}));
+  const changes: string[] = [];
+  // deno-lint-ignore no-explicit-any
+  const workouts: any[] = Array.isArray(plan?.workouts) ? plan.workouts : [];
+  const strict = ctx.goal === "hypertrophy";
+  const beginner = ctx.experienceLevel === "beginner";
+  const key = (name: unknown) => String(name ?? "").toLowerCase().trim();
+  // deno-lint-ignore no-explicit-any
+  const groupOf = (ex: any): MuscleKey | null => normalizeMuscle(ctx.catalogGroups?.get(key(ex?.name)) ?? ex?.muscleGroup);
+  // deno-lint-ignore no-explicit-any
+  const setsOf = (ex: any) => Number(ex?.sets) || 0;
+  // deno-lint-ignore no-explicit-any
+  const totalOf = (w: any) => (w?.exercises ?? []).reduce((sum: number, ex: any) => sum + setsOf(ex), 0);
+  const catalogEntries = [...ctx.catalogNames].map((lower) => ({
+    lower,
+    plain: stripAccents(lower),
+    name: ctx.catalogOriginalNames?.get(lower) ?? lower,
+    group: normalizeMuscle(ctx.catalogGroups?.get(lower)),
+    groupLabel: ctx.catalogGroups?.get(lower),
+    equipment: ctx.catalogEquipment?.get(lower),
+  }));
+
+  // A. Limites por exercício: séries, repetições, reserva.
+  for (const w of workouts) {
+    for (const ex of w?.exercises ?? []) {
+      if (setsOf(ex) > ALEX_MAX_SETS_PER_EXERCISE) {
+        changes.push(`${ex.name}: ${ex.sets} → ${ALEX_MAX_SETS_PER_EXERCISE} séries`);
+        ex.sets = ALEX_MAX_SETS_PER_EXERCISE;
+      }
+      const g = groupOf(ex);
+      const top = maxReps(ex?.reps);
+      if (strict && g && !NO_REP_CAP.has(g) && top !== null && top > ALEX_MAX_REPS_HYPERTROPHY) {
+        changes.push(`${ex.name}: repetições ${ex.reps} → 12-15`);
+        ex.reps = "12-15";
+      }
+      const reserve = minReserve(ex?.intensity);
+      if (reserve !== null && reserve < 2) {
+        changes.push(`${ex.name}: intensidade ${ex.intensity} → 2-3 RR`);
+        ex.intensity = "2-3 RR";
+      }
+    }
+    if (ctx.sessionDuration === "30min" && w?.warmup && typeof w.warmup === "object") {
+      const raw = String(w.warmup.duration ?? "");
+      const nums = (raw.match(/\d+/g) ?? []).map(Number);
+      const ok = /min/i.test(raw) && nums.length > 0 && Math.min(...nums) >= 1 && Math.max(...nums) <= ALEX_WARMUP_MAX_MINUTES_30;
+      if (!ok) {
+        changes.push(`${w.name}: aquecimento "${raw}" → 3 min`);
+        w.warmup.duration = "3 min";
+      }
+    }
+  }
+
+  // B. Dia com dois exercícios de posteriores sem flexora: o último vira flexora do catálogo.
+  const curls = catalogEntries.filter((c) => c.group === "hamstrings" && c.plain.includes("flexora") && !/unilat/.test(c.plain));
+  if (curls.length > 0) {
+    let turn = 0;
+    for (const w of workouts) {
+      // deno-lint-ignore no-explicit-any
+      const hams = (w?.exercises ?? []).filter((ex: any) => setsOf(ex) > 0 && groupOf(ex) === "hamstrings");
+      // deno-lint-ignore no-explicit-any
+      if (hams.length >= 2 && !hams.some((ex: any) => stripAccents(String(ex?.name)).includes("flexora"))) {
+        const target = hams[hams.length - 1];
+        const pick = curls[turn++ % curls.length];
+        changes.push(`${w.name}: ${target.name} → ${pick.name}`);
+        target.name = pick.name;
+        if (pick.groupLabel) target.muscleGroup = pick.groupLabel;
+        if (pick.equipment) target.equipment = pick.equipment;
+        target.isCompound = false;
+        target.notes = "Movimento controlado, sem tirar o quadril do apoio.";
+        target.alternatives = curls.filter((c) => c.name !== pick.name).map((c) => c.name).slice(0, 2);
+      }
+    }
+  }
+
+  if (!strict) return { plan, changes };
+
+  const weeklyCapacity = ctx.maxSetsPerSession * ctx.trainingDaysCount;
+  const coreMin = coreMinimumFor(weeklyCapacity, beginner ? ALEX_BEGINNER_DIRECT_GLUTE_SETS : 0);
+  const pushMin = ctx.chestIsPriority ? 1.0 : ALEX_PULL_PUSH_MIN;
+  const directMin = (g: MuscleKey, chest: number): number => {
+    if (g === "back") return Math.max(coreMin === null ? 0 : ALEX_LARGE_MIN, Math.ceil(chest * pushMin));
+    if (coreMin === null) return 0; // os mínimos não cabem na semana: só puxar × empurrar é consertado
+    if (g === "core") return coreMin;
+    if (g === "calves") return ALEX_MEDIUM_SMALL_MIN;
+    if (g === "chest" || g === "quadriceps" || g === "hamstrings") return ALEX_LARGE_MIN;
+    return 0;
+  };
+  const DIRECT_GROUPS: MuscleKey[] = ["chest", "quadriceps", "hamstrings", "back", "core", "calves"];
+  const count = () => countVolumeWithCredits(plan, ctx.catalogGroups);
+  /** Quanto o grupo pode ceder sem ficar abaixo do próprio mínimo (direto ou com crédito). */
+  const surplus = (g: MuscleKey, v: VolumeCount): number => {
+    if (DIRECT_GROUPS.includes(g)) return v.direct[g] - directMin(g, v.direct.chest);
+    if (g === "glutes") return v.credited.glutes - ALEX_LARGE_MIN;
+    if (g === "scapular_belt") return v.rowSets >= ALEX_MIN_ROW_SETS ? v.direct.scapular_belt : v.direct.scapular_belt - ALEX_MEDIUM_SMALL_MIN;
+    return v.credited[g] - ALEX_MEDIUM_SMALL_MIN;
+  };
+  // deno-lint-ignore no-explicit-any
+  const donorIn = (w: any, v: VolumeCount, except: MuscleKey): any | null => {
+    // deno-lint-ignore no-explicit-any
+    let best: any | null = null;
+    let bestSurplus = 0;
+    for (const ex of w?.exercises ?? []) {
+      const g = groupOf(ex);
+      if (!g || g === except || setsOf(ex) <= 2) continue;
+      // tirar 1 série do exercício não pode derrubar quem recebe crédito dele
+      const credits = creditsFor(String(ex?.name ?? ""), g);
+      if (credits.some((c) => surplus(c, v) <= 0)) continue;
+      const sp = surplus(g, v);
+      if (sp > bestSurplus || (sp === bestSurplus && sp > 0 && best && setsOf(ex) > setsOf(best))) {
+        best = ex;
+        bestSurplus = sp;
+      }
+    }
+    return bestSurplus > 0 ? best : null;
+  };
+
+  // C. Sessão acima do máximo: tira de quem tem sobra na semana.
+  for (const w of workouts) {
+    let guard = 0;
+    while (totalOf(w) > ctx.maxSetsPerSession && guard++ < 40) {
+      const v = count();
+      // deno-lint-ignore no-explicit-any
+      const donor = donorIn(w, v, "__none__" as MuscleKey) ?? [...(w?.exercises ?? [])].sort((a: any, b: any) => setsOf(b) - setsOf(a)).find((ex: any) => setsOf(ex) > 2);
+      if (!donor) break;
+      donor.sets = setsOf(donor) - 1;
+      changes.push(`${w.name}: ${donor.name} −1 série (sessão acima do máximo)`);
+    }
+  }
+
+  // D. Mínimos diretos e puxar × empurrar.
+  for (let guard = 0; guard < 80; guard++) {
+    const v = count();
+    const lacking = DIRECT_GROUPS.find((g) => v.direct[g] < directMin(g, v.direct.chest));
+    if (!lacking) break;
+    let done = false;
+    // 1) sessão com espaço
+    for (const w of workouts) {
+      if (totalOf(w) >= ctx.maxSetsPerSession) continue;
+      // deno-lint-ignore no-explicit-any
+      const target = (w?.exercises ?? []).filter((ex: any) => groupOf(ex) === lacking && setsOf(ex) > 0 && setsOf(ex) < ALEX_MAX_SETS_PER_EXERCISE)
+        // deno-lint-ignore no-explicit-any
+        .sort((a: any, b: any) => setsOf(a) - setsOf(b))[0];
+      if (target) {
+        target.sets = setsOf(target) + 1;
+        changes.push(`${w.name}: ${target.name} +1 série (${lacking})`);
+        done = true;
+        break;
+      }
+    }
+    // 2) troca dentro da sessão com quem tem sobra
+    if (!done) {
+      for (const w of workouts) {
+        // deno-lint-ignore no-explicit-any
+        const target = (w?.exercises ?? []).filter((ex: any) => groupOf(ex) === lacking && setsOf(ex) > 0 && setsOf(ex) < ALEX_MAX_SETS_PER_EXERCISE)
+          // deno-lint-ignore no-explicit-any
+          .sort((a: any, b: any) => setsOf(a) - setsOf(b))[0];
+        const donor = target ? donorIn(w, v, lacking) : null;
+        if (target && donor) {
+          donor.sets = setsOf(donor) - 1;
+          target.sets = setsOf(target) + 1;
+          changes.push(`${w.name}: ${donor.name} −1, ${target.name} +1 (${lacking})`);
+          done = true;
+          break;
+        }
+      }
+    }
+    // 3) costas não alcança 1,2 × peito: reduz o peito até o mínimo dele
+    if (!done && lacking === "back" && v.direct.chest > (coreMin === null ? 2 : ALEX_LARGE_MIN)) {
+      // deno-lint-ignore no-explicit-any
+      const chestEx = workouts.flatMap((w) => (w?.exercises ?? []).map((ex: any) => ({ w, ex })))
+        .filter(({ ex }) => groupOf(ex) === "chest" && setsOf(ex) > 2)
+        .sort((a, b) => setsOf(b.ex) - setsOf(a.ex))[0];
+      if (chestEx) {
+        chestEx.ex.sets = setsOf(chestEx.ex) - 1;
+        changes.push(`${chestEx.w.name}: ${chestEx.ex.name} −1 série (puxar acima de empurrar)`);
+        done = true;
+      }
+    }
+    if (!done) break;
+  }
+
+  // E. Glúteo abaixo de 10 com crédito.
+  if (coreMin !== null) {
+    const bulgarian = catalogEntries.find((c) => c.group === "quadriceps" && c.plain.includes("bulgaro"));
+    for (let guard = 0; guard < 6 && count().credited.glutes < ALEX_LARGE_MIN; guard++) {
+      let done = false;
+      if (!beginner && bulgarian) {
+        // troca um exercício de quadríceps que não abre a sessão por agachamento búlgaro
+        for (const w of workouts) {
+          // deno-lint-ignore no-explicit-any
+          const exs: any[] = w?.exercises ?? [];
+          // deno-lint-ignore no-explicit-any
+          if (exs.some((ex: any) => stripAccents(String(ex?.name)).includes("bulgaro"))) continue;
+          // deno-lint-ignore no-explicit-any
+          const quads = exs.filter((ex: any) => groupOf(ex) === "quadriceps" && setsOf(ex) > 0 && creditsFor(String(ex?.name), "quadriceps").length === 0);
+          if (quads.length < 2) continue;
+          const target = quads[quads.length - 1];
+          changes.push(`${w.name}: ${target.name} → ${bulgarian.name} (glúteo)`);
+          target.name = bulgarian.name;
+          if (bulgarian.groupLabel) target.muscleGroup = bulgarian.groupLabel;
+          if (bulgarian.equipment) target.equipment = bulgarian.equipment;
+          target.isCompound = true;
+          target.notes = "Tronco levemente inclinado à frente; desça com controle e suba empurrando o chão com a perna da frente.";
+          target.alternatives = [];
+          done = true;
+          break;
+        }
+      }
+      if (!done) {
+        // série direta de glúteo que já está no plano
+        const v = count();
+        for (const w of workouts) {
+          // deno-lint-ignore no-explicit-any
+          const target = (w?.exercises ?? []).find((ex: any) => groupOf(ex) === "glutes" && setsOf(ex) > 0 && setsOf(ex) < ALEX_MAX_SETS_PER_EXERCISE);
+          if (!target) continue;
+          if (totalOf(w) < ctx.maxSetsPerSession) {
+            target.sets = setsOf(target) + 1;
+            changes.push(`${w.name}: ${target.name} +1 série (glúteo)`);
+            done = true;
+            break;
+          }
+          const donor = donorIn(w, v, "glutes");
+          if (donor) {
+            donor.sets = setsOf(donor) - 1;
+            target.sets = setsOf(target) + 1;
+            changes.push(`${w.name}: ${donor.name} −1, ${target.name} +1 (glúteo)`);
+            done = true;
+            break;
+          }
+        }
+      }
+      if (!done) break;
+    }
+  }
+
+  return { plan, changes };
+}
+
 export function buildRetryMessage(blocking: string[]): string {
   return [
     "O plano anterior foi REPROVADO pela conferência automática do treinador. Corrija TODOS os pontos abaixo e devolva o plano COMPLETO em JSON, no mesmo formato:",
