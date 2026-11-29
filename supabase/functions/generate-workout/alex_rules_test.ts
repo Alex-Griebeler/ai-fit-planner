@@ -277,3 +277,8 @@ Deno.test("dia com dois exercícios de posteriores exige flexora; um só não ex
   const noMachine = { ...ctx, catalogNames: new Set([...ctx.catalogNames].filter((n) => !n.includes("flexora"))) };
   assert(!checkAlexRules(plan, noMachine).blocking.some((b) => b.includes("precisa de uma flexora")));
 });
+
+Deno.test("remada classificada como cintura escapular no catálogo conta como remada", () => {
+  const plan = { workouts: [{ name: "Superiores", exercises: [ex("Remada", "Costas", 3), ex("Remada sentado peg. aberta", "Cintura Escapular", 4)] }] };
+  assertEquals(countVolumeWithCredits(plan).rowSets, 7);
+});

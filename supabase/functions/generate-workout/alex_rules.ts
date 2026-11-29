@@ -132,7 +132,8 @@ export function countVolumeWithCredits(plan: any, catalogGroups?: Map<string, st
       credited[main] += sets;
       const extra = creditsFor(String(ex?.name ?? ""), main);
       for (const g of extra) credited[g] += sets;
-      if (main === "back" && stripAccents(String(ex?.name ?? "")).includes("remada")) rowSets += sets;
+      // Remada conta como remada mesmo quando o catálogo a classifica em cintura escapular.
+      if ((main === "back" || main === "scapular_belt") && stripAccents(String(ex?.name ?? "")).includes("remada")) rowSets += sets;
     }
   }
   return { direct, credited, rowSets, pushSets: direct.chest, pullSets: direct.back, unknownGroups };

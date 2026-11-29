@@ -3770,11 +3770,14 @@ serve(async (req) => {
         const workoutsWithReorderedExercises = reorderedWorkouts.map((workout: any) => {
           if (workout.exercises && Array.isArray(workout.exercises)) {
             const exercises = reorderExercisesWithinWorkout(workout.exercises, userPriorities);
-            // Sessão de 30 min: o aquecimento é 1 série leve do exercício que abre a sessão,
-            // já na ordem final (regra do Alex).
+            // O aquecimento cita o exercício que abre a sessão, já na ordem final (a IA escreve antes do
+            // reordenamento e citava outro). 30 min: 1 série leve (regra do Alex); demais: 1 a 2.
             const firstName = exercises[0]?.name;
-            const warmup = enrichedValidatedData.sessionDuration === "30min" && firstName && workout.warmup
-              ? { ...workout.warmup, exercises: [`1 série leve de ${firstName}`] }
+            const warmupSets = enrichedValidatedData.sessionDuration === "30min" ? "1 série leve" : "1 a 2 séries leves";
+            // Só quando o aquecimento do tempo dela é específico (30 e 45 min); 60 min tem parte geral.
+            const specificWarmup = WARMUP_STRATEGY[enrichedValidatedData.sessionDuration || "45min"]?.type === "specific";
+            const warmup = specificWarmup && firstName && workout.warmup
+              ? { ...workout.warmup, exercises: [`${warmupSets} de ${firstName}`] }
               : workout.warmup;
             return { ...workout, exercises, warmup };
           }
