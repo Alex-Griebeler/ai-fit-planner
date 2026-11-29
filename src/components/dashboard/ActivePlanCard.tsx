@@ -8,6 +8,8 @@ import { format } from 'date-fns';
 import { ptBR } from 'date-fns/locale';
 import { useNavigate } from 'react-router-dom';
 import { ProgramWeekBanner } from '@/components/ProgramWeekBanner';
+import { PlanUnderReview } from '@/components/PlanUnderReview';
+import { isPlanPendingReview } from '@/lib/planReview';
 
 interface ActivePlanCardProps {
   plan: WorkoutPlan | null;
@@ -85,6 +87,10 @@ export function ActivePlanCard({ plan, isLoading }: ActivePlanCardProps) {
     );
   }
 
+  if (isPlanPendingReview(plan)) {
+    return <PlanUnderReview />;
+  }
+
   const planData = plan.plan_data as PlanData & { goal?: string };
   const allWorkouts = planData?.workouts ?? [];
   
@@ -138,6 +144,12 @@ export function ActivePlanCard({ plan, isLoading }: ActivePlanCardProps) {
       </CardHeader>
       <CardContent className="space-y-4">
         <ProgramWeekBanner planId={plan.id} progressionPlan={planData?.progressionPlan} />
+        {plan.trainer_note && (
+          <div className="rounded-lg border border-primary/20 bg-primary/5 p-3">
+            <p className="text-xs font-medium text-primary mb-1">Recado do seu treinador</p>
+            <p className="text-sm text-foreground whitespace-pre-line">{plan.trainer_note}</p>
+          </div>
+        )}
         <div className="flex flex-wrap gap-4 text-sm text-muted-foreground">
           <div className="flex items-center gap-1.5">
             <Calendar className="w-4 h-4" />

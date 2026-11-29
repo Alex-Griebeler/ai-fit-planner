@@ -42,6 +42,8 @@ import {
   PopoverTrigger,
 } from "@/components/ui/popover";
 import { GeneratingPlanScreen } from '@/components/GeneratingPlanScreen';
+import { PlanUnderReview } from '@/components/PlanUnderReview';
+import { isPlanPendingReview } from '@/lib/planReview';
 
 
 // Descrições dos tipos de cardio para exibição
@@ -107,6 +109,7 @@ export default function Result() {
   const [error, setError] = useState<string | null>(null);
   const [retryCount, setRetryCount] = useState(0);
   const [isSaved, setIsSaved] = useState(false);
+  const [savedReviewStatus, setSavedReviewStatus] = useState<string | null>(null);
   const hasStartedGeneration = useRef(false);
   
   // Show loading only while fetching plans data initially
@@ -239,12 +242,11 @@ export default function Result() {
 
       if (responseData?.plan && isGeneratedPlan(responseData.plan)) {
         const generatedPlan = responseData.plan;
-        setPlan(generatedPlan);
-        sessionStorage.removeItem('onboardingData');
         
-        // Salvar automaticamente o plano gerado no banco de dados
+        // Salvar automaticamente o plano gerado no banco de dados.
+        // O plano só aparece depois de salvo: plano novo vai para a revisão do treinador.
         try {
-          await createPlan({
+          const savedPlan = await createPlan({
             plan_name: generatedPlan.planName,
             description: generatedPlan.description,
             weekly_frequency: generatedPlan.weeklyFrequency,
@@ -258,10 +260,18 @@ export default function Result() {
               motivationalMessage: generatedPlan.motivationalMessage,
             })),
           });
+          sessionStorage.removeItem('onboardingData');
+          setSavedReviewStatus(savedPlan.review_status ?? null);
+          setPlan(generatedPlan);
           setIsSaved(true);
-          toast.success('Plano gerado e salvo com sucesso!');
+          toast.success(
+            isPlanPendingReview(savedPlan)
+              ? 'Plano gerado! Seu treinador vai revisar antes de você começar.'
+              : 'Plano gerado e salvo com sucesso!'
+          );
         } catch (saveErr) {
           console.error('Error auto-saving plan:', saveErr);
+          throw new Error('Seu plano foi gerado, mas não conseguimos salvar. Tente novamente.');
         }
       } else {
         throw new Error('Plano gerado com formato inválido');
@@ -555,6 +565,10 @@ export default function Result() {
         </motion.div>
       </div>
     );
+  }
+
+  if (savedReviewStatus === 'pending_review' || (!savedReviewStatus && isPlanPendingReview(activePlan))) {
+    return <PlanUnderReview variant="page" showBackButton />;
   }
 
   if (!plan) return null;

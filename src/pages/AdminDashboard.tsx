@@ -13,6 +13,7 @@ import {
   LearningContextCard,
   PremiumGrantCard,
   BetaPremiumCard,
+  PlanReviewCard,
 } from '@/components/admin';
 
 export default function AdminDashboard() {
@@ -32,6 +33,9 @@ export default function AdminDashboard() {
   if (error) {
     return (
       <div className="min-h-screen bg-background p-4">
+        <div className="max-w-4xl mx-auto py-6">
+          <PlanReviewCard />
+        </div>
         <div className="max-w-4xl mx-auto text-center py-12">
           <p className="text-destructive mb-4">{error}</p>
           <Button onClick={() => navigate('/dashboard')}>
@@ -84,6 +88,9 @@ export default function AdminDashboard() {
       </div>
 
       <div className="max-w-4xl mx-auto px-4 py-6 space-y-6">
+        {/* Aprovação do treinador: primeiro item do painel */}
+        <PlanReviewCard />
+
         {/* Period Selector */}
         <div className="flex justify-end">
           <PeriodSelector value={period} onChange={setPeriod} />

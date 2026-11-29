@@ -27,6 +27,8 @@ import {
   AlertDialogHeader,
   AlertDialogTitle,
 } from "@/components/ui/alert-dialog";
+import { isPlanPendingReview } from '@/lib/planReview';
+import { PlanUnderReview } from '@/components/PlanUnderReview';
 
 export default function WorkoutExecution() {
   const navigate = useNavigate();
@@ -66,7 +68,7 @@ export default function WorkoutExecution() {
 
   // Get workout data
   const workout: WorkoutDay | null = useMemo(() => {
-    if (!activePlan?.plan_data) return null;
+    if (!activePlan?.plan_data || isPlanPendingReview(activePlan)) return null;
     const planData = activePlan.plan_data as unknown;
     if (!isWorkoutPlanData(planData)) return null;
     
@@ -458,6 +460,10 @@ export default function WorkoutExecution() {
 
   if (isLoading) {
     return <LoadingScreen message="Carregando treino..." />;
+  }
+
+  if (isPlanPendingReview(activePlan)) {
+    return <PlanUnderReview variant="page" showBackButton />;
   }
 
   if (!workout) {

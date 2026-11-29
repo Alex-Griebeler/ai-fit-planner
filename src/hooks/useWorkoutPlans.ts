@@ -25,6 +25,9 @@ function parseRpcPlanResult(data: Json): WorkoutPlan {
     is_active: (r.is_active as boolean) ?? true,
     created_at: r.created_at as string,
     expires_at: (r.expires_at as string) ?? null,
+    review_status: (r.review_status as WorkoutPlan['review_status']) ?? null,
+    reviewed_at: (r.reviewed_at as string) ?? null,
+    trainer_note: (r.trainer_note as string) ?? null,
   };
 }
 
@@ -40,6 +43,10 @@ export interface WorkoutPlan {
   is_active: boolean;
   created_at: string;
   expires_at: string | null;
+  /** 'pending_review' até o treinador aprovar; a aluna não vê o treino antes disso. */
+  review_status?: 'pending_review' | 'approved' | null;
+  reviewed_at?: string | null;
+  trainer_note?: string | null;
 }
 
 export interface CreateWorkoutPlanInput {

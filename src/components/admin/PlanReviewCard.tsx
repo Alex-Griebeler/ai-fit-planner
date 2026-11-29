@@ -1,0 +1,291 @@
+import { useEffect, useMemo, useState } from 'react';
+import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
+import { ClipboardCheck, ChevronDown, Loader2, AlertTriangle } from 'lucide-react';
+import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card';
+import { Button } from '@/components/ui/button';
+import { Input } from '@/components/ui/input';
+import { Textarea } from '@/components/ui/textarea';
+import { Badge } from '@/components/ui/badge';
+import { supabase } from '@/integrations/supabase/client';
+import type { Json } from '@/integrations/supabase/types';
+import type { WorkoutDay, WorkoutExercise, WorkoutPlanData } from '@/types/workout';
+import { isWorkoutPlanData } from '@/types/workout';
+import { toast } from 'sonner';
+
+interface ReviewItem {
+  id: string;
+  plan_name: string;
+  description: string | null;
+  weekly_frequency: number;
+  session_duration: string;
+  created_at: string;
+  review_status: 'pending_review' | 'approved';
+  trainer_note: string | null;
+  plan_data: unknown;
+  email: string | null;
+  student: { name?: string | null; gender?: string | null; birth_date?: string | null; age?: number | null; height?: number | null; weight?: number | null } | null;
+  onboarding: Record<string, unknown> | null;
+  par_q: { any_yes?: boolean | null; submitted_at?: string | null } | null;
+}
+
+const REVIEW_QUERY_KEY = ['admin-plans-for-review'];
+
+function ageFrom(student: ReviewItem['student']): number | null {
+  if (student?.birth_date) {
+    const b = new Date(student.birth_date);
+    const now = new Date();
+    let age = now.getFullYear() - b.getFullYear();
+    const m = now.getMonth() - b.getMonth();
+    if (m < 0 || (m === 0 && now.getDate() < b.getDate())) age--;
+    return age;
+  }
+  return student?.age ?? null;
+}
+
+function show(value: unknown): string {
+  if (value === null || value === undefined || value === '') return '—';
+  if (Array.isArray(value)) return value.length ? value.map(show).join(', ') : '—';
+  if (typeof value === 'boolean') return value ? 'sim' : 'não';
+  if (typeof value === 'object') {
+    const entries = Object.entries(value as Record<string, unknown>).filter(([, v]) => v !== null && v !== '' && !(Array.isArray(v) && !v.length));
+    return entries.length ? entries.map(([k, v]) => `${k}: ${show(v)}`).join(' · ') : '—';
+  }
+  return String(value);
+}
+
+const ONBOARDING_FIELDS: Array<[string, string]> = [
+  ['goals', 'Objetivos'],
+  ['experience_level', 'Experiência'],
+  ['training_days', 'Dias'],
+  ['session_duration', 'Duração'],
+  ['split_preference', 'Divisão'],
+  ['variation_preference', 'Variação'],
+  ['exercise_types', 'Tipos de exercício'],
+  ['include_cardio', 'Cardio'],
+  ['has_health_conditions', 'Tem lesão/condição'],
+  ['injury_areas', 'Regiões'],
+  ['injury_details', 'Detalhes da lesão'],
+  ['health_description', 'Descrição de saúde'],
+  ['sleep_hours', 'Sono'],
+  ['stress_level', 'Estresse'],
+];
+
+function PlanReviewItem({ item }: { item: ReviewItem }) {
+  const queryClient = useQueryClient();
+  const [open, setOpen] = useState(false);
+  const original = useMemo<WorkoutPlanData | null>(
+    () => (isWorkoutPlanData(item.plan_data) ? item.plan_data : null),
+    [item.plan_data],
+  );
+  const [draft, setDraft] = useState<WorkoutPlanData | null>(original);
+  const [note, setNote] = useState(item.trainer_note ?? '');
+
+  useEffect(() => setDraft(original), [original]);
+
+  const changed = useMemo(() => JSON.stringify(draft) !== JSON.stringify(original), [draft, original]);
+
+  const approve = useMutation({
+    mutationFn: async () => {
+      const { error } = await supabase.rpc('admin_approve_plan', {
+        p_plan_id: item.id,
+        p_plan_data: changed && draft ? (draft as unknown as Json) : undefined,
+        p_trainer_note: note.trim() || undefined,
+      });
+      if (error) throw error;
+    },
+    onSuccess: () => {
+      toast.success('Plano aprovado. A aluna já pode treinar.');
+      queryClient.invalidateQueries({ queryKey: REVIEW_QUERY_KEY });
+    },
+    onError: (err: Error) => toast.error(`Não foi possível aprovar: ${err.message}`),
+  });
+
+  const updateExercise = (wi: number, ei: number, patch: Partial<WorkoutExercise>) => {
+    setDraft((prev) => {
+      if (!prev) return prev;
+      const workouts = prev.workouts.map((w: WorkoutDay, i: number) =>
+        i !== wi ? w : { ...w, exercises: w.exercises.map((ex, j) => (j !== ei ? ex : { ...ex, ...patch })) },
+      );
+      return { ...prev, workouts };
+    });
+  };
+
+  const removeExercise = (wi: number, ei: number) => {
+    setDraft((prev) => {
+      if (!prev) return prev;
+      const workouts = prev.workouts.map((w: WorkoutDay, i: number) =>
+        i !== wi ? w : { ...w, exercises: w.exercises.filter((_, j) => j !== ei).map((ex, j) => ({ ...ex, order: j + 1 })) },
+      );
+      return { ...prev, workouts };
+    });
+  };
+
+  const age = ageFrom(item.student);
+  const pending = item.review_status === 'pending_review';
+
+  return (
+    <div className="rounded-lg border border-border">
+      <button
+        type="button"
+        onClick={() => setOpen((o) => !o)}
+        className="w-full flex items-center justify-between p-3 text-left"
+        aria-expanded={open}
+      >
+        <div>
+          <p className="font-medium text-foreground">
+            {item.student?.name || item.email || 'Aluna sem nome'}
+            {age !== null && <span className="text-muted-foreground font-normal"> · {age} anos</span>}
+          </p>
+          <p className="text-xs text-muted-foreground">
+            {item.plan_name} · {item.weekly_frequency}x/semana · {item.session_duration} · gerado em{' '}
+            {new Date(item.created_at).toLocaleString('pt-BR', { dateStyle: 'short', timeStyle: 'short' })}
+          </p>
+        </div>
+        <div className="flex items-center gap-2">
+          {item.par_q?.any_yes && (
+            <Badge variant="destructive" className="text-xs">PAR-Q com "sim"</Badge>
+          )}
+          <Badge variant={pending ? 'default' : 'outline'} className="text-xs">
+            {pending ? 'Aguardando' : 'Aprovado'}
+          </Badge>
+          <ChevronDown className={`w-4 h-4 transition-transform ${open ? 'rotate-180' : ''}`} />
+        </div>
+      </button>
+
+      {open && (
+        <div className="border-t border-border p-3 space-y-4">
+          <div className="text-sm space-y-1">
+            <p><span className="text-muted-foreground">E-mail:</span> {item.email ?? '—'}</p>
+            <p>
+              <span className="text-muted-foreground">Corpo:</span> {show(item.student?.gender)} ·{' '}
+              {item.student?.height ? `${item.student.height} cm` : '—'} · {item.student?.weight ? `${item.student.weight} kg` : '—'}
+            </p>
+            <p>
+              <span className="text-muted-foreground">PAR-Q:</span>{' '}
+              {item.par_q ? (item.par_q.any_yes ? 'respondeu "sim" em alguma pergunta' : 'tudo "não"') : 'não respondido'}
+            </p>
+            {ONBOARDING_FIELDS.map(([key, label]) => (
+              <p key={key}>
+                <span className="text-muted-foreground">{label}:</span> {show(item.onboarding?.[key])}
+              </p>
+            ))}
+          </div>
+
+          {!draft ? (
+            <p className="text-sm text-destructive flex items-center gap-2">
+              <AlertTriangle className="w-4 h-4" /> Plano em formato inválido. Peça para a aluna gerar de novo.
+            </p>
+          ) : (
+            <div className="space-y-4">
+              {draft.workouts.map((w, wi) => (
+                <div key={`${w.day}-${wi}`} className="space-y-2">
+                  <p className="text-sm font-semibold">{w.name || w.day} <span className="text-muted-foreground font-normal">({w.day})</span></p>
+                  {w.exercises.map((ex, ei) => (
+                    <div key={ei} className="grid grid-cols-12 gap-2 items-center">
+                      <Input
+                        className="col-span-12 sm:col-span-5 h-9 text-sm"
+                        value={ex.name}
+                        onChange={(e) => updateExercise(wi, ei, { name: e.target.value })}
+                        aria-label="Exercício"
+                      />
+                      <Input
+                        className="col-span-3 sm:col-span-1 h-9 text-sm"
+                        type="number"
+                        min={1}
+                        max={10}
+                        value={ex.sets}
+                        onChange={(e) => updateExercise(wi, ei, { sets: Math.max(1, Number(e.target.value) || 1) })}
+                        aria-label="Séries"
+                      />
+                      <Input
+                        className="col-span-4 sm:col-span-2 h-9 text-sm"
+                        value={ex.reps}
+                        onChange={(e) => updateExercise(wi, ei, { reps: e.target.value })}
+                        aria-label="Repetições"
+                      />
+                      <Input
+                        className="col-span-3 sm:col-span-2 h-9 text-sm"
+                        value={ex.rest}
+                        onChange={(e) => updateExercise(wi, ei, { rest: e.target.value })}
+                        aria-label="Descanso"
+                      />
+                      <Button
+                        variant="ghost"
+                        size="sm"
+                        className="col-span-2 h-9 text-xs text-muted-foreground"
+                        onClick={() => removeExercise(wi, ei)}
+                        disabled={w.exercises.length <= 1}
+                      >
+                        Tirar
+                      </Button>
+                    </div>
+                  ))}
+                </div>
+              ))}
+              <p className="text-xs text-muted-foreground">Colunas: exercício · séries · repetições · descanso.</p>
+            </div>
+          )}
+
+          <Textarea
+            placeholder="Recado para a aluna (opcional). Aparece no painel dela."
+            value={note}
+            onChange={(e) => setNote(e.target.value)}
+            rows={3}
+          />
+
+          <Button
+            className="w-full"
+            onClick={() => approve.mutate()}
+            disabled={approve.isPending || !draft}
+          >
+            {approve.isPending && <Loader2 className="w-4 h-4 mr-2 animate-spin" />}
+            {pending ? (changed ? 'Aprovar com as mudanças e liberar' : 'Aprovar e liberar') : 'Salvar mudanças'}
+          </Button>
+        </div>
+      )}
+    </div>
+  );
+}
+
+export function PlanReviewCard() {
+  const [showReviewed, setShowReviewed] = useState(false);
+  const { data, isLoading, error } = useQuery({
+    queryKey: [...REVIEW_QUERY_KEY, showReviewed],
+    queryFn: async (): Promise<ReviewItem[]> => {
+      const { data, error } = await supabase.rpc('admin_plans_for_review', { p_include_reviewed: showReviewed });
+      if (error) throw error;
+      return (Array.isArray(data) ? data : []) as unknown as ReviewItem[];
+    },
+    refetchInterval: 60_000,
+  });
+
+  const items = data ?? [];
+  const pendingCount = items.filter((i) => i.review_status === 'pending_review').length;
+
+  return (
+    <Card>
+      <CardHeader className="pb-3">
+        <div className="flex items-center justify-between gap-2">
+          <CardTitle className="text-lg flex items-center gap-2">
+            <ClipboardCheck className="w-5 h-5" />
+            Planos para aprovar
+            {pendingCount > 0 && <Badge>{pendingCount}</Badge>}
+          </CardTitle>
+          <Button variant="ghost" size="sm" onClick={() => setShowReviewed((v) => !v)}>
+            {showReviewed ? 'Só pendentes' : 'Ver aprovados (30 dias)'}
+          </Button>
+        </div>
+      </CardHeader>
+      <CardContent className="space-y-2">
+        {isLoading && <Loader2 className="w-5 h-5 animate-spin text-muted-foreground" />}
+        {error && <p className="text-sm text-destructive">Erro ao carregar: {(error as Error).message}</p>}
+        {!isLoading && !error && items.length === 0 && (
+          <p className="text-sm text-muted-foreground">Nenhum plano esperando aprovação.</p>
+        )}
+        {items.map((item) => (
+          <PlanReviewItem key={item.id} item={item} />
+        ))}
+      </CardContent>
+    </Card>
+  );
+}

@@ -14,6 +14,8 @@ import {
 import { inferMuscleGroupsFromExercises } from '@/lib/workoutScheduler';
 import { PageHeader, LoadingScreen, EmptyState } from '@/components/shared';
 import { useHapticFeedback } from '@/hooks/useHapticFeedback';
+import { isPlanPendingReview } from '@/lib/planReview';
+import { PlanUnderReview } from '@/components/PlanUnderReview';
 interface Exercise {
   order: number;
   name: string;
@@ -47,7 +49,7 @@ export default function WorkoutPreview() {
   const { activePlan, isLoading, refetchPlans } = useWorkoutPlans();
 
   const workout = useMemo(() => {
-    if (!activePlan?.plan_data) return null;
+    if (!activePlan?.plan_data || isPlanPendingReview(activePlan)) return null;
     const planData = activePlan.plan_data as { workouts?: Workout[] };
     if (!planData.workouts) return null;
     
@@ -99,6 +101,10 @@ export default function WorkoutPreview() {
         message={isRetrying ? 'Atualizando dados...' : 'Carregando treino...'} 
       />
     );
+  }
+
+  if (isPlanPendingReview(activePlan)) {
+    return <PlanUnderReview variant="page" showBackButton />;
   }
 
   if (!workout) {
