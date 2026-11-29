@@ -11,6 +11,7 @@ import type { Json } from '@/integrations/supabase/types';
 import type { WorkoutDay, WorkoutExercise, WorkoutPlanData } from '@/types/workout';
 import { isWorkoutPlanData } from '@/types/workout';
 import { toast } from 'sonner';
+import { applyNameChange, finalizeExercise, findInCatalog, wasRenamed, type CatalogExercise } from '@/lib/planReviewEdit';
 
 interface ReviewItem {
   id: string;
@@ -29,6 +30,36 @@ interface ReviewItem {
 }
 
 const REVIEW_QUERY_KEY = ['admin-plans-for-review'];
+const CATALOG_LIST_ID = 'plan-review-exercise-catalog';
+
+// Na tela, cada exercício guarda como estava quando o plano foi aberto.
+type DraftExercise = WorkoutExercise & { _origName: string; _origEquipment: string | undefined };
+type DraftDay = Omit<WorkoutDay, 'exercises'> & { exercises: DraftExercise[] };
+type DraftPlan = Omit<WorkoutPlanData, 'workouts'> & { workouts: DraftDay[] };
+
+function toDraft(plan: WorkoutPlanData | null): DraftPlan | null {
+  if (!plan) return null;
+  return {
+    ...plan,
+    workouts: plan.workouts.map((w) => ({
+      ...w,
+      exercises: w.exercises.map((ex) => ({ ...ex, _origName: ex.name, _origEquipment: ex.equipment })),
+    })),
+  };
+}
+
+function fromDraft(draft: DraftPlan, catalog: CatalogExercise[]): WorkoutPlanData {
+  return {
+    ...draft,
+    workouts: draft.workouts.map((w) => ({
+      ...w,
+      exercises: w.exercises.map((ex) => {
+        const { _origName, _origEquipment, ...clean } = finalizeExercise(ex, ex._origName, ex._origEquipment, catalog);
+        return clean;
+      }),
+    })),
+  };
+}
 
 function ageFrom(student: ReviewItem['student']): number | null {
   if (student?.birth_date) {
@@ -70,25 +101,36 @@ const ONBOARDING_FIELDS: Array<[string, string]> = [
   ['stress_level', 'Estresse'],
 ];
 
-function PlanReviewItem({ item }: { item: ReviewItem }) {
+function PlanReviewItem({ item, catalog, catalogReady }: { item: ReviewItem; catalog: CatalogExercise[]; catalogReady: boolean }) {
   const queryClient = useQueryClient();
   const [open, setOpen] = useState(false);
   const original = useMemo<WorkoutPlanData | null>(
     () => (isWorkoutPlanData(item.plan_data) ? item.plan_data : null),
     [item.plan_data],
   );
-  const [draft, setDraft] = useState<WorkoutPlanData | null>(original);
+  const [draft, setDraft] = useState<DraftPlan | null>(() => toDraft(original));
   const [note, setNote] = useState(item.trainer_note ?? '');
 
-  useEffect(() => setDraft(original), [original]);
+  useEffect(() => setDraft(toDraft(original)), [original]);
 
-  const changed = useMemo(() => JSON.stringify(draft) !== JSON.stringify(original), [draft, original]);
+  const finalPlan = useMemo(() => (draft ? fromDraft(draft, catalog) : null), [draft, catalog]);
+  const changed = useMemo(() => JSON.stringify(finalPlan) !== JSON.stringify(original), [finalPlan, original]);
+  const hasRename = useMemo(
+    () => !!draft?.workouts.some((w) => w.exercises.some((ex) => wasRenamed(ex.name, ex._origName))),
+    [draft],
+  );
+  const hasEmptyName = useMemo(
+    () => !!draft?.workouts.some((w) => w.exercises.some((ex) => !ex.name.trim())),
+    [draft],
+  );
+  // Sem o catálogo carregado, uma troca de exercício perderia equipamento e grupo.
+  const blockedByCatalog = hasRename && !catalogReady;
 
   const approve = useMutation({
     mutationFn: async () => {
       const { error } = await supabase.rpc('admin_approve_plan', {
         p_plan_id: item.id,
-        p_plan_data: changed && draft ? (draft as unknown as Json) : undefined,
+        p_plan_data: changed && finalPlan ? (finalPlan as unknown as Json) : undefined,
         p_trainer_note: note.trim() || undefined,
       });
       if (error) throw error;
@@ -100,10 +142,27 @@ function PlanReviewItem({ item }: { item: ReviewItem }) {
     onError: (err: Error) => toast.error(`Não foi possível aprovar: ${err.message}`),
   });
 
+  const renameExercise = (wi: number, ei: number, newName: string) => {
+    setDraft((prev) => {
+      if (!prev) return prev;
+      const workouts = prev.workouts.map((w, i) =>
+        i !== wi
+          ? w
+          : {
+              ...w,
+              exercises: w.exercises.map((ex, j) =>
+                j !== ei ? ex : applyNameChange(ex, newName, ex._origName, ex._origEquipment, catalog),
+              ),
+            },
+      );
+      return { ...prev, workouts };
+    });
+  };
+
   const updateExercise = (wi: number, ei: number, patch: Partial<WorkoutExercise>) => {
     setDraft((prev) => {
       if (!prev) return prev;
-      const workouts = prev.workouts.map((w: WorkoutDay, i: number) =>
+      const workouts = prev.workouts.map((w, i) =>
         i !== wi ? w : { ...w, exercises: w.exercises.map((ex, j) => (j !== ei ? ex : { ...ex, ...patch })) },
       );
       return { ...prev, workouts };
@@ -113,7 +172,7 @@ function PlanReviewItem({ item }: { item: ReviewItem }) {
   const removeExercise = (wi: number, ei: number) => {
     setDraft((prev) => {
       if (!prev) return prev;
-      const workouts = prev.workouts.map((w: WorkoutDay, i: number) =>
+      const workouts = prev.workouts.map((w, i) =>
         i !== wi ? w : { ...w, exercises: w.exercises.filter((_, j) => j !== ei).map((ex, j) => ({ ...ex, order: j + 1 })) },
       );
       return { ...prev, workouts };
@@ -180,12 +239,16 @@ function PlanReviewItem({ item }: { item: ReviewItem }) {
               {draft.workouts.map((w, wi) => (
                 <div key={`${w.day}-${wi}`} className="space-y-2">
                   <p className="text-sm font-semibold">{w.name || w.day} <span className="text-muted-foreground font-normal">({w.day})</span></p>
-                  {w.exercises.map((ex, ei) => (
+                  {w.exercises.map((ex, ei) => {
+                    const renamed = wasRenamed(ex.name, ex._origName);
+                    const match = renamed ? findInCatalog(ex.name, catalog) : null;
+                    return (
                     <div key={ei} className="grid grid-cols-12 gap-2 items-center">
                       <Input
                         className="col-span-12 sm:col-span-5 h-9 text-sm"
                         value={ex.name}
-                        onChange={(e) => updateExercise(wi, ei, { name: e.target.value })}
+                        list={CATALOG_LIST_ID}
+                        onChange={(e) => renameExercise(wi, ei, e.target.value)}
                         aria-label="Exercício"
                       />
                       <Input
@@ -218,11 +281,31 @@ function PlanReviewItem({ item }: { item: ReviewItem }) {
                       >
                         Tirar
                       </Button>
+                      {renamed && ex.name.trim() && match && (
+                        <p className="col-span-12 text-xs text-muted-foreground">
+                          Do catálogo: {match.equipment || 'sem equipamento'} · {match.muscle_group}. A orientação do exercício antigo sai do plano.
+                        </p>
+                      )}
+                      {renamed && ex.name.trim() && !match && catalogReady && (
+                        <div className="col-span-12 flex flex-col sm:flex-row sm:items-center gap-2">
+                          <p className="text-xs text-muted-foreground">
+                            Fora do catálogo. A orientação do exercício antigo sai do plano.
+                          </p>
+                          <Input
+                            className="h-8 text-xs sm:max-w-[220px]"
+                            placeholder="Equipamento (opcional)"
+                            value={ex.equipment}
+                            onChange={(e) => updateExercise(wi, ei, { equipment: e.target.value })}
+                            aria-label="Equipamento"
+                          />
+                        </div>
+                      )}
                     </div>
-                  ))}
+                    );
+                  })}
                 </div>
               ))}
-              <p className="text-xs text-muted-foreground">Colunas: exercício · séries · repetições · descanso.</p>
+              <p className="text-xs text-muted-foreground">Colunas: exercício · séries · repetições · descanso. Ao trocar o exercício, escolha na lista que aparece ao digitar.</p>
             </div>
           )}
 
@@ -233,10 +316,17 @@ function PlanReviewItem({ item }: { item: ReviewItem }) {
             rows={3}
           />
 
+          {blockedByCatalog && (
+            <p className="text-sm text-destructive">
+              O catálogo de exercícios não carregou. Recarregue a página antes de salvar uma troca de exercício.
+            </p>
+          )}
+          {hasEmptyName && <p className="text-sm text-destructive">Há exercício sem nome.</p>}
+
           <Button
             className="w-full"
             onClick={() => approve.mutate()}
-            disabled={approve.isPending || !draft}
+            disabled={approve.isPending || !draft || blockedByCatalog || hasEmptyName}
           >
             {approve.isPending && <Loader2 className="w-4 h-4 mr-2 animate-spin" />}
             {pending ? (changed ? 'Aprovar com as mudanças e liberar' : 'Aprovar e liberar') : 'Salvar mudanças'}
@@ -259,6 +349,20 @@ export function PlanReviewCard() {
     refetchInterval: 60_000,
   });
 
+  const catalogQuery = useQuery({
+    queryKey: ['admin-exercise-catalog'],
+    queryFn: async (): Promise<CatalogExercise[]> => {
+      const { data, error } = await supabase
+        .from('exercises')
+        .select('name, equipment, muscle_group, joint_type')
+        .order('name');
+      if (error) throw error;
+      return data ?? [];
+    },
+    staleTime: 10 * 60_000,
+  });
+  const catalog = catalogQuery.data ?? [];
+
   const items = data ?? [];
   const pendingCount = items.filter((i) => i.review_status === 'pending_review').length;
 
@@ -277,13 +381,21 @@ export function PlanReviewCard() {
         </div>
       </CardHeader>
       <CardContent className="space-y-2">
+        <datalist id={CATALOG_LIST_ID}>
+          {catalog.map((c) => (
+            <option key={c.name} value={c.name}>
+              {c.muscle_group}
+              {c.equipment ? ` · ${c.equipment}` : ''}
+            </option>
+          ))}
+        </datalist>
         {isLoading && <Loader2 className="w-5 h-5 animate-spin text-muted-foreground" />}
         {error && <p className="text-sm text-destructive">Erro ao carregar: {(error as Error).message}</p>}
         {!isLoading && !error && items.length === 0 && (
           <p className="text-sm text-muted-foreground">Nenhum plano esperando aprovação.</p>
         )}
         {items.map((item) => (
-          <PlanReviewItem key={item.id} item={item} />
+          <PlanReviewItem key={item.id} item={item} catalog={catalog} catalogReady={catalogQuery.isSuccess} />
         ))}
       </CardContent>
     </Card>
