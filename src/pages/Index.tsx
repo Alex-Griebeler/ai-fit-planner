@@ -8,10 +8,8 @@ import {
   Clock, 
   TrendingUp,
   ArrowRight,
-  Star,
   Zap,
-  Shield,
-  Users
+  Shield
 } from 'lucide-react';
 
 const features = [
@@ -35,12 +33,6 @@ const features = [
     title: 'Progressão Inteligente',
     description: 'Evolução contínua com periodização científica',
   },
-];
-
-const stats = [
-  { value: '10k+', label: 'Usuários ativos' },
-  { value: '50k+', label: 'Treinos gerados' },
-  { value: '4.9', label: 'Avaliação média' },
 ];
 
 export default function Index() {
@@ -110,23 +102,6 @@ export default function Index() {
                 Já tenho conta
               </Button>
             </div>
-
-            {/* Stats */}
-            <motion.div
-              initial={{ opacity: 0, y: 20 }}
-              animate={{ opacity: 1, y: 0 }}
-              transition={{ delay: 0.6 }}
-              className="flex items-center justify-center gap-8 sm:gap-16"
-            >
-              {stats.map((stat, index) => (
-                <div key={index} className="text-center">
-                  <p className="text-2xl sm:text-3xl font-display font-bold text-foreground">
-                    {stat.value}
-                  </p>
-                  <p className="text-sm text-muted-foreground">{stat.label}</p>
-                </div>
-              ))}
-            </motion.div>
           </motion.div>
         </div>
 
@@ -196,45 +171,6 @@ export default function Index() {
         </div>
       </section>
 
-      {/* Social Proof Section */}
-      <section className="py-24">
-        <div className="container max-w-5xl mx-auto px-4">
-          <motion.div
-            initial={{ opacity: 0, y: 30 }}
-            whileInView={{ opacity: 1, y: 0 }}
-            viewport={{ once: true }}
-            transition={{ duration: 0.6 }}
-            className="relative p-8 sm:p-12 rounded-3xl bg-card border border-border overflow-hidden"
-          >
-            {/* Background decoration */}
-            <div className="absolute top-0 right-0 w-64 h-64 bg-primary/5 rounded-full blur-3xl -translate-y-1/2 translate-x-1/2" />
-            
-            <div className="relative z-10">
-              <div className="flex gap-1 mb-6">
-                {[...Array(5)].map((_, i) => (
-                  <Star key={i} className="w-6 h-6 fill-primary text-primary" />
-                ))}
-              </div>
-              
-              <blockquote className="text-xl sm:text-2xl font-display text-foreground mb-8 leading-relaxed">
-                "Finalmente encontrei um app que entende o meu corpo e cria
-                treinos que eu realmente consigo fazer. <span className="text-primary font-semibold">Perdi 12kg em 4 meses!</span>"
-              </blockquote>
-              
-              <div className="flex items-center gap-4">
-                <div className="w-14 h-14 rounded-full gradient-primary flex items-center justify-center text-primary-foreground font-bold text-xl">
-                  M
-                </div>
-                <div>
-                  <p className="font-semibold text-foreground text-lg">Marina Santos</p>
-                  <p className="text-muted-foreground">Usuária há 6 meses</p>
-                </div>
-              </div>
-            </div>
-          </motion.div>
-        </div>
-      </section>
-
       {/* Trust Badges */}
       <section className="py-16 border-t border-border">
         <div className="container max-w-5xl mx-auto px-4">
@@ -242,10 +178,6 @@ export default function Index() {
             <div className="flex items-center gap-2">
               <Shield className="w-5 h-5" />
               <span className="text-sm font-medium">Dados protegidos</span>
-            </div>
-            <div className="flex items-center gap-2">
-              <Users className="w-5 h-5" />
-              <span className="text-sm font-medium">+10.000 usuários</span>
             </div>
             <div className="flex items-center gap-2">
               <Dumbbell className="w-5 h-5" />

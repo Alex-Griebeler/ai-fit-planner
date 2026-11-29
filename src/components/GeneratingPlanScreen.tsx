@@ -8,7 +8,7 @@ interface GeneratingPlanScreenProps {
 
 const STEPS = [
   { icon: Brain, label: 'Analisando seu questionário', durationMs: 4000 },
-  { icon: ShieldCheck, label: 'Validando segurança clínica', durationMs: 5000 },
+  { icon: ShieldCheck, label: 'Conferindo suas restrições', durationMs: 5000 },
   { icon: Dumbbell, label: 'Selecionando exercícios ideais', durationMs: 8000 },
   { icon: Sparkles, label: 'Personalizando volume e intensidade', durationMs: 10000 },
 ];
@@ -83,7 +83,7 @@ export function GeneratingPlanScreen({ isCreatingNewPlan }: GeneratingPlanScreen
             Montando seu plano personalizado
           </h2>
           <p className="text-muted-foreground text-sm">
-            Isso pode levar até 30 segundos.
+            Isso leva de 1 a 2 minutos. Não feche esta tela.
           </p>
         </div>
 

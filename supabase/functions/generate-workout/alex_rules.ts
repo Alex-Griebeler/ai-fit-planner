@@ -574,7 +574,7 @@ export function repairAlexPlan(inputPlan: any, ctx: AlexCheckContext): AlexRepai
   const surplus = (g: MuscleKey, v: VolumeCount): number => {
     if (DIRECT_GROUPS.includes(g)) return v.direct[g] - directMin(g, v.direct.chest);
     if (g === "glutes") return v.credited.glutes - ALEX_LARGE_MIN;
-    if (g === "scapular_belt") return v.rowSets >= ALEX_MIN_ROW_SETS ? v.direct.scapular_belt : v.direct.scapular_belt - ALEX_MEDIUM_SMALL_MIN;
+    if (g === "scapular_belt") return Math.max(v.rowSets - ALEX_MIN_ROW_SETS, v.direct.scapular_belt - ALEX_MEDIUM_SMALL_MIN);
     return v.credited[g] - ALEX_MEDIUM_SMALL_MIN;
   };
   // deno-lint-ignore no-explicit-any
@@ -744,7 +744,7 @@ export function repairAlexPlan(inputPlan: any, ctx: AlexCheckContext): AlexRepai
   // E. Glúteo abaixo de 10 com crédito.
   if (coreMin !== null) {
     const bulgarian = catalogEntries.find((c) => c.group === "quadriceps" && c.plain.includes("bulgaro"));
-    for (let guard = 0; guard < 6 && count().credited.glutes < ALEX_LARGE_MIN; guard++) {
+    for (let guard = 0; guard < 20 && count().credited.glutes < ALEX_LARGE_MIN; guard++) {
       let done = false;
       if (!beginner && bulgarian) {
         // troca um exercício de quadríceps que não abre a sessão por agachamento búlgaro
@@ -790,6 +790,68 @@ export function repairAlexPlan(inputPlan: any, ctx: AlexCheckContext): AlexRepai
             break;
           }
         }
+      }
+      if (!done) {
+        // dia com posteriores e sem stiff: um exercício de posteriores vira stiff (dá crédito para o glúteo)
+        const stiff = catalogEntries.filter((c) => c.group === "hamstrings" && c.plain.includes("stiff") && !/unilat/.test(c.plain))
+          .sort((a, b) => Number(b.plain.includes("halter")) - Number(a.plain.includes("halter")))[0];
+        if (stiff) {
+          for (const w of workouts) {
+            // deno-lint-ignore no-explicit-any
+            const hams: any[] = (w?.exercises ?? []).filter((ex: any) => groupOf(ex) === "hamstrings" && setsOf(ex) > 0);
+            if (hams.length === 0 || hams.some((ex) => stripAccents(String(ex?.name)).includes("stiff"))) continue;
+            const target = hams.find((ex) => !stripAccents(String(ex?.name)).includes("flexora")) ?? hams[0];
+            changes.push(`${w.name}: ${target.name} → ${stiff.name} (glúteo)`);
+            target.name = stiff.name;
+            if (stiff.groupLabel) target.muscleGroup = stiff.groupLabel;
+            if (stiff.equipment) target.equipment = stiff.equipment;
+            target.isCompound = true;
+            target.notes = "Joelhos levemente flexionados, coluna reta; leve o quadril para trás e suba contraindo o glúteo.";
+            target.alternatives = [];
+            done = true;
+            break;
+          }
+        }
+      }
+      if (!done) {
+        // nenhum exercício direto de glúteo no plano: entra um do catálogo (máquina primeiro)
+        const v = count();
+        for (const w of [...workouts].sort((a, b) => totalOf(a) - totalOf(b))) {
+          // deno-lint-ignore no-explicit-any
+          const exs: any[] = w?.exercises ?? [];
+          if (exs.some((ex) => groupOf(ex) === "glutes" && setsOf(ex) > 0)) continue;
+          const used = new Set(exs.map((ex) => key(ex?.name)));
+          const entry = catalogEntries
+            .filter((c) => c.group === "glutes" && !used.has(c.lower) && !/unilat/.test(c.plain) && !(beginner && ALEX_BEGINNER_FORBIDDEN.test(c.plain)))
+            .sort((a, b) => machineRank(a.plain) - machineRank(b.plain))[0];
+          if (!entry) break;
+          let sets = Math.min(2, ctx.maxSetsPerSession - totalOf(w));
+          for (let i = Math.max(sets, 0); i < 2; i++) {
+            const donor = donorIn(w, count(), "glutes");
+            if (!donor) break;
+            donor.sets = setsOf(donor) - 1;
+            changes.push(`${w.name}: ${donor.name} −1 série (abre espaço para glúteo)`);
+            sets = Math.max(sets, 0) + 1;
+          }
+          if (sets < 1) continue;
+          // deno-lint-ignore no-explicit-any
+          const lowerEx = [...exs].reverse().find((ex: any) => ["hamstrings", "quadriceps"].includes(String(groupOf(ex))));
+          const model = lowerEx ?? exs[exs.length - 1] ?? {};
+          exs.splice(exs.indexOf(model) + 1, 0, {
+            ...model,
+            name: entry.name,
+            sets,
+            muscleGroup: entry.groupLabel ?? "Glúteos",
+            equipment: entry.equipment ?? model.equipment,
+            notes: "Suba contraindo o glúteo e desça com controle, sem arquear a lombar.",
+            alternatives: [],
+          });
+          exs.forEach((ex, i) => { ex.order = i + 1; });
+          changes.push(`${w.name}: entra ${entry.name} com ${sets} série(s) (glúteo)`);
+          done = true;
+          break;
+        }
+        void v;
       }
       if (!done) break;
     }
