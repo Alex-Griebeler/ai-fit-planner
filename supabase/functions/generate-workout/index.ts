@@ -1,6 +1,16 @@
 import { serve } from "https://deno.land/std@0.168.0/http/server.ts";
 import { createClient } from "https://esm.sh/@supabase/supabase-js@2";
 import { z } from "https://deno.land/x/zod@v3.22.4/mod.ts";
+import {
+  ALEX_MAX_ATTEMPTS,
+  ALEX_PROGRESSION_RULES,
+  ALEX_RULES_PROMPT,
+  type AlexCheckResult,
+  applyAlexGoalRule,
+  buildAlexProgressionPlan,
+  buildRetryMessage,
+  checkAlexRules,
+} from "./alex_rules.ts";
 
 const DEFAULT_FALLBACK_ORIGIN = "https://smartfit-starter.lovable.app";
 const LOVABLE_SUFFIXES = [".lovable.dev", ".lovable.app", ".lovableproject.com"];
@@ -1381,11 +1391,7 @@ function determinePeriodization(params: {
       description: "Progressão linear clássica - aumentar carga/reps semanalmente",
       weeklyPattern: "Semanas 1-4: aumento progressivo de 2.5-5% na carga ou 1-2 reps",
       progressionRules: [
-        "Semana 1: Adaptação - 60-70% do esforço máximo",
-        "Semana 2: Acumulação - 70-80% do esforço",
-        "Semana 3: Intensificação - 80-90% do esforço",
-        "Semana 4: Pico - 85-95% do esforço",
-        "Semana 5: Deload - 50-60% do volume",
+        ...ALEX_PROGRESSION_RULES,
       ],
     };
   }
@@ -1399,7 +1405,7 @@ function determinePeriodization(params: {
       progressionRules: [
         "Semana 1-2: Aprender movimentos, carga leve",
         "Semana 3-4: Aumentar carga 5-10% se técnica impecável",
-        "Semana 5: Deload leve - consolidar aprendizado",
+        ...ALEX_PROGRESSION_RULES,
       ],
     };
   }
@@ -1417,7 +1423,7 @@ function determinePeriodization(params: {
           "Sessão B (Hipertrofia): 8-12 reps, descanso 60-90s, carga moderada",
           "Sessão C (Metabólico): 12-15 reps, descanso 45-60s, carga leve-moderada",
           "Progressão semanal: +2.5% na carga OU +1 rep por sessão",
-          "Semana 4-5: Deload - reduzir volume 40%, manter intensidade",
+          ...ALEX_PROGRESSION_RULES,
         ],
       };
     }
@@ -1428,11 +1434,7 @@ function determinePeriodization(params: {
       description: "Periodização linear com ondulação semanal",
       weeklyPattern: "Semanas alternando entre maior volume e maior intensidade",
       progressionRules: [
-        "Semana 1: Volume alto, intensidade moderada",
-        "Semana 2: Volume moderado, intensidade alta",
-        "Semana 3: Volume alto, intensidade moderada-alta",
-        "Semana 4: Volume moderado-baixo, intensidade máxima",
-        "Semana 5: Deload - 50% do volume",
+        ...ALEX_PROGRESSION_RULES,
       ],
     };
   }
@@ -1443,8 +1445,7 @@ function determinePeriodization(params: {
     description: "Progressão linear padrão",
     weeklyPattern: "Aumento gradual semana a semana",
     progressionRules: [
-      "Semanas 1-4: progressão gradual",
-      "Semana 5: deload",
+      ...ALEX_PROGRESSION_RULES,
     ],
   };
 }
@@ -2002,8 +2003,8 @@ function validateWorkoutPlan(
   // Definir proporções alvo conforme documento técnico
   // - Se Peitoral é prioridade: proporção 1:1 é aceitável
   // - Caso contrário: Costas deve ter 1.1x a 1.25x o volume de Peitoral
-  const MIN_BACK_TO_CHEST_RATIO = 1.10;
-  const MAX_BACK_TO_CHEST_RATIO = 1.25;
+  const MIN_BACK_TO_CHEST_RATIO = 1.20; // Alex: puxar 20–40% acima de empurrar
+  const MAX_BACK_TO_CHEST_RATIO = 1.40;
   const PRIORITY_RATIO = 1.00; // Quando peitoral é prioridade, 1:1 é OK
   
   if (backVolume > 0 && chestVolume > 0) {
@@ -2022,14 +2023,13 @@ function validateWorkoutPlan(
       if (actualRatio < MIN_BACK_TO_CHEST_RATIO) {
         const minBackNeeded = Math.ceil(chestVolume * MIN_BACK_TO_CHEST_RATIO);
         warnings.push(
-          `Proporção Costas/Peitoral (${actualRatio.toFixed(2)}:1) abaixo do mínimo (1.1:1). ` +
+          `Proporção Costas/Peitoral (${actualRatio.toFixed(2)}:1) abaixo do mínimo (1.2:1). ` +
           `Costas: ${backVolume} séries | Peitoral: ${chestVolume} séries. ` +
           `Aumentar Costas para pelo menos ${minBackNeeded} séries.`
         );
-      } else if (actualRatio > MAX_BACK_TO_CHEST_RATIO * 1.15) {
-        // Tolerância de 15% acima do máximo
+      } else if (actualRatio > MAX_BACK_TO_CHEST_RATIO) {
         warnings.push(
-          `Proporção Costas/Peitoral (${actualRatio.toFixed(2)}:1) muito alta (máximo: 1.25:1). ` +
+          `Proporção Costas/Peitoral (${actualRatio.toFixed(2)}:1) muito alta (máximo: 1.4:1). ` +
           `Costas: ${backVolume} séries | Peitoral: ${chestVolume} séries. ` +
           `Considerar equilibrar volumes.`
         );
@@ -2507,9 +2507,9 @@ O volume semanal (séries por grupamento) é determinado pela INTERSEÇÃO de:
 ### TABELA 3: Séries por TREINO (conforme duração)
 | Duração  | Séries/Treino | Exercícios |
 |----------|---------------|------------|
-| 30 min   | 12-18         | 4-6 exercícios |
-| 45 min   | 19-24         | 5-7 exercícios |
-| 60 min   | 25-30         | 6-8 exercícios |
+| 30 min   | 10-14         | 4-6 exercícios (em pares A1/A2) |
+| 45 min   | 14-20         | 5-7 exercícios |
+| 60 min   | 20-26         | 6-8 exercícios |
 | 60+ min  | 28-36         | 7-10 exercícios |
 
 ### AJUSTES:
@@ -2944,11 +2944,11 @@ A periodização é definida DINAMICAMENTE com base na frequência semanal e ní
 | ≥4 dias    | Avançado    | LINEAR + ONDULATÓRIA | Ondulação diária + progressão semanal |
 
 ## PERIODIZAÇÃO LINEAR (linear):
-- Semana 1: Adaptação (60-70% esforço)
-- Semana 2: Acumulação (70-80% esforço)
-- Semana 3: Intensificação (80-90% esforço)
-- Semana 4: Pico (85-95% esforço)
-- Semana 5: Deload (50-60% volume)
+- 8 semanas = 2 ciclos de 4 semanas, SEM deload e SEM falha
+- Semana 1: Calibragem (uma série a menos), reserva 2-3 repetições
+- Semana 2: Consolidação, reserva 2
+- Semana 3: Intensificação, reserva 1-2
+- Semana 4: Choque controlado: máquina/cabo/isolado reserva 1; multiarticular livre reserva 1-2
 
 ## PERIODIZAÇÃO LINEAR + ONDULATÓRIA (linear_undulating):
 Aplicar ondulação DIÁRIA entre as sessões:
@@ -3152,7 +3152,7 @@ LIGEIRAMENTE SUPERIOR ao de EMPURRAR.
 ### Quando NÃO há prioridade declarada para Peitoral:
 - Costas (Grande Dorsal): +2-3 séries/semana em relação ao Peitoral
 - Exemplo: Se Peitoral = 12 séries, Costas = 14-15 séries
-- Proporção Puxar : Empurrar = 1.1:1 até 1.25:1
+- Proporção Puxar : Empurrar = 1.2:1 até 1.4:1 (ex.: Peitoral 10 → Costas 12 a 14)
 
 ### Quando HÁ prioridade declarada para Peitoral:
 - Manter proporção 1:1 (igualar volumes)
@@ -3265,11 +3265,11 @@ O campo progressionPlan DEVE refletir progressão via CARGA:
   "week1": "Semana de adaptação - aprender os movimentos com carga leve",
   "week2": "Aumentar carga em 5-10% nos compostos se todas as séries completaram",
   "week3": "Aumentar carga nos isoladores, manter compostos",
-  "week4": "Aumentar reps em 1-2 por série mantendo a carga",
-  "week5": "Deload: reduzir volume em 40%, manter carga",
-  "week6": "Novo ciclo: aumentar carga base em 5%",
-  "week7": "Continuar progressão de carga",
-  "week8": "Avaliação e ajuste para próximo mesociclo"
+  "week4": "Choque controlado: reserva 1 em máquina/cabo/isolado, 1-2 nos livres",
+  "week5": "Ciclo 2: calibragem com uma série a menos",
+  "week6": "Ciclo 2: consolidação, reserva 2",
+  "week7": "Ciclo 2: intensificação, reserva 1-2",
+  "week8": "Ciclo 2: choque controlado"
 }
 \`\`\`
 
@@ -3286,8 +3286,8 @@ O campo progressionPlan DEVE refletir progressão via CARGA:
 
 ## Apenas para Intermediários/Avançados:
 
-- **Drop Set**: Série até falha, reduz 20-30%, repete 2-3x
-- **Rest-Pause**: Série até falha, 10-15s pausa, continua
+- **Drop Set / Myo-reps**: PROIBIDOS, EXCETO aluna intermediária/avançada em sessão de 30 min, só na ÚLTIMA série de exercício em máquina ou cabo
+- **Rest-Pause**: PROIBIDO (regra do treinador)
 - **Superset**: 2 exercícios consecutivos sem pausa
 - **Cluster**: 4-6 reps com pausa 10-15s entre reps
 
@@ -3411,7 +3411,10 @@ Retorne APENAS um JSON válido com esta estrutura EXATA:
     "week2": "Foco semana 2",
     "week3": "Foco semana 3",
     "week4": "Foco semana 4",
-    "deloadWeek": "Semana de recuperação"
+    "week5": "Foco semana 5",
+    "week6": "Foco semana 6",
+    "week7": "Foco semana 7",
+    "week8": "Foco semana 8"
   },
   "adaptations": {
     "painAreas": [],
@@ -3585,10 +3588,16 @@ serve(async (req) => {
 
     const validatedData = validationResult.data;
     const normalizedGoals = normalizeGoals(validatedData.goal, validatedData.goals);
-    const primaryGoal = normalizedGoals[0] ?? "health";
+    // Regra do Alex: ganho de massa exige 3+ dias; com menos vira "força em 2 dias" (volume do objetivo saúde)
+    const alexDaysCount = validatedData.trainingDays?.length || 3;
+    const alexGoalRule = applyAlexGoalRule(normalizedGoals[0] ?? "health", alexDaysCount);
+    const effectiveGoals = [...new Set(normalizedGoals.map((g) =>
+      g === "hypertrophy" && alexDaysCount < 3 ? "health" : g
+    ))] as typeof normalizedGoals;
+    const primaryGoal = (alexGoalRule.effectiveGoal ?? effectiveGoals[0] ?? "health") as (typeof normalizedGoals)[number];
     const enrichedValidatedData: ValidatedUserData = {
       ...validatedData,
-      goals: normalizedGoals,
+      goals: effectiveGoals,
       goal: primaryGoal,
     };
 
@@ -3709,207 +3718,296 @@ serve(async (req) => {
     
     const userPrompt = buildUserPrompt(enrichedValidatedData, filteredExercises, learningContext, volumeMultiplier);
 
-    // === CALL AI ===
-    console.log("Calling Lovable AI for user:", userId);
-    
-    const aiResponse = await fetch("https://ai.gateway.lovable.dev/v1/chat/completions", {
-      method: "POST",
-      headers: {
-        "Content-Type": "application/json",
-        "Authorization": `Bearer ${LOVABLE_API_KEY}`,
-      },
-      body: JSON.stringify({
-        model: "google/gemini-2.5-flash",
-        messages: [
-          { role: "system", content: SYSTEM_PROMPT },
-          { role: "user", content: userPrompt },
-        ],
-        response_format: { type: "json_object" },
-        temperature: 0.7,
-        max_tokens: 32000,
-      }),
-    });
+    // === REGRAS DO ALEX: até 3 tentativas, conferência recalculada a partir dos exercícios ===
+    const alexCatalogNames = new Set(filteredExercises.map((e: { name: string }) => String(e.name).toLowerCase().trim()));
+    const alexMaxSets = SESSION_SETS_PER_WORKOUT[enrichedValidatedData.sessionDuration || "45min"]?.max || 20;
+    const alexChestPriority = (enrichedValidatedData.bodyAreas || []).some((area: string) =>
+      ["peitoral", "peito", "chest"].includes(area.toLowerCase())
+    );
+    const alexCtx = {
+      goal: enrichedValidatedData.goal ?? null,
+      experienceLevel: enrichedValidatedData.experienceLevel ?? null,
+      maxSetsPerSession: alexMaxSets,
+      chestIsPriority: alexChestPriority,
+      catalogNames: alexCatalogNames,
+      sessionDuration: enrichedValidatedData.sessionDuration ?? null,
+      catalogEquipment: new Map(filteredExercises.map((e: { name: string; equipment: string | null }) =>
+        [String(e.name).toLowerCase().trim(), String(e.equipment ?? "")] as [string, string]
+      )),
+      catalogGroups: new Map(filteredExercises.map((e: { name: string; muscle_group: string }) =>
+        [String(e.name).toLowerCase().trim(), String(e.muscle_group)] as [string, string]
+      )),
+      trainingDaysCount: enrichedValidatedData.trainingDays?.length || 3,
+    };
+    const aiMessages: { role: string; content: string }[] = [
+      { role: "system", content: ALEX_RULES_PROMPT + "\n\n" + SYSTEM_PROMPT },
+      { role: "user", content: userPrompt },
+    ];
+    // deno-lint-ignore no-explicit-any
+    let workoutPlan: any;
+    let validationWarnings: { success: boolean; warnings: string[]; errors: string[] } = { success: true, warnings: [], errors: [] };
+    let alexBest: {
+      // deno-lint-ignore no-explicit-any
+      plan: any;
+      validation: typeof validationWarnings;
+      alex: AlexCheckResult;
+      attempt: number;
+    } | null = null;
+    const alexStartedAt = Date.now();
+    const ALEX_TIME_BUDGET_MS = 60_000; // não começar nova tentativa depois disso
+    const ALEX_TOTAL_LIMIT_MS = 135_000; // a edge function corta em ~150 s
 
-    if (!aiResponse.ok) {
-      const errorText = await aiResponse.text();
-      console.error("AI API error:", errorText);
-      throw new Error(`AI request failed: ${aiResponse.status}`);
-    }
+    for (let alexAttempt = 1; alexAttempt <= ALEX_MAX_ATTEMPTS; alexAttempt++) {
+     let content = "";
+     try {
+      // === CALL AI ===
+      console.log("Calling Lovable AI for user:", userId);
 
-    const aiData = await aiResponse.json();
-    const content = aiData.choices?.[0]?.message?.content;
-    
-    if (!content) {
-      throw new Error("No content in AI response");
-    }
+      const alexRemainingMs = ALEX_TOTAL_LIMIT_MS - (Date.now() - alexStartedAt);
+      const aiResponse = await fetch("https://ai.gateway.lovable.dev/v1/chat/completions", {
+        method: "POST",
+        signal: AbortSignal.timeout(Math.max(10_000, alexRemainingMs)),
+        headers: {
+          "Content-Type": "application/json",
+          "Authorization": `Bearer ${LOVABLE_API_KEY}`,
+        },
+        body: JSON.stringify({
+          model: "google/gemini-2.5-flash",
+          messages: aiMessages,
+          response_format: { type: "json_object" },
+          temperature: 0.2,
+          max_tokens: 32000,
+        }),
+      });
 
-    // === PARSE JSON RESPONSE ===
-    let workoutPlan;
-    try {
-      // Clean the content - remove markdown code fences if present
-      let cleanContent = content.trim();
-      
-      // Remove markdown JSON code block wrappers
-      if (cleanContent.startsWith('```json')) {
-        cleanContent = cleanContent.slice(7);
-      } else if (cleanContent.startsWith('```')) {
-        cleanContent = cleanContent.slice(3);
+      if (!aiResponse.ok) {
+        const errorText = await aiResponse.text();
+        console.error("AI API error:", errorText);
+        throw new Error(`AI request failed: ${aiResponse.status}`);
       }
-      if (cleanContent.endsWith('```')) {
-        cleanContent = cleanContent.slice(0, -3);
+
+      const aiData = await aiResponse.json();
+      content = aiData.choices?.[0]?.message?.content;
+
+      if (!content) {
+        throw new Error("No content in AI response");
       }
-      cleanContent = cleanContent.trim();
-      
-      // Try to parse the cleaned JSON
-      workoutPlan = JSON.parse(cleanContent);
-    } catch (parseError) {
-      // Log the first 500 and last 500 chars to see what's wrong
-      const contentPreview = content.length > 1000 
-        ? `${content.slice(0, 500)}...TRUNCATED...${content.slice(-500)}`
-        : content;
-      console.error("Failed to parse AI response as JSON. Content preview:", contentPreview);
-      console.error("Parse error:", parseError instanceof Error ? parseError.message : parseError);
-      
-      // Try to extract JSON from the response if it's wrapped in other text
-      const jsonMatch = content.match(/\{[\s\S]*\}/);
-      if (jsonMatch) {
-        try {
-          workoutPlan = JSON.parse(jsonMatch[0]);
-          console.log("Successfully extracted JSON from wrapped response");
-        } catch (secondParseError) {
+
+      // === PARSE JSON RESPONSE ===
+      workoutPlan = undefined;
+      try {
+        // Clean the content - remove markdown code fences if present
+        let cleanContent = content.trim();
+
+        // Remove markdown JSON code block wrappers
+        if (cleanContent.startsWith('```json')) {
+          cleanContent = cleanContent.slice(7);
+        } else if (cleanContent.startsWith('```')) {
+          cleanContent = cleanContent.slice(3);
+        }
+        if (cleanContent.endsWith('```')) {
+          cleanContent = cleanContent.slice(0, -3);
+        }
+        cleanContent = cleanContent.trim();
+
+        // Try to parse the cleaned JSON
+        workoutPlan = JSON.parse(cleanContent);
+      } catch (parseError) {
+        // Log the first 500 and last 500 chars to see what's wrong
+        const contentPreview = content.length > 1000
+          ? `${content.slice(0, 500)}...TRUNCATED...${content.slice(-500)}`
+          : content;
+        console.error("Failed to parse AI response as JSON. Content preview:", contentPreview);
+        console.error("Parse error:", parseError instanceof Error ? parseError.message : parseError);
+
+        // Try to extract JSON from the response if it's wrapped in other text
+        const jsonMatch = content.match(/\{[\s\S]*\}/);
+        if (jsonMatch) {
+          try {
+            workoutPlan = JSON.parse(jsonMatch[0]);
+            console.log("Successfully extracted JSON from wrapped response");
+          } catch (secondParseError) {
+            throw new Error("AI response is not valid JSON");
+          }
+        } else {
           throw new Error("AI response is not valid JSON");
         }
-      } else {
-        throw new Error("AI response is not valid JSON");
       }
-    }
 
-    // === POST-PROCESSING: FORCE CORRECT NUMBER OF WORKOUTS ===
-    const expectedDays = enrichedValidatedData.trainingDays?.length || 3;
-    console.log(`Post-processing: Expected ${expectedDays} workouts based on trainingDays`);
-    
-    if (workoutPlan.workouts && Array.isArray(workoutPlan.workouts)) {
-      const originalCount = workoutPlan.workouts.length;
-      console.log(`Post-processing: AI generated ${originalCount} workouts`);
-      
-      // 1. Filter out INVALID workouts (0 exercises, rest days, cardio-only)
-      const validWorkouts = workoutPlan.workouts.filter((workout: any) => {
-        // Must have exercises array with at least 1 exercise
-        if (!workout.exercises || !Array.isArray(workout.exercises) || workout.exercises.length === 0) {
-          console.log(`[FILTER] Removed "${workout.name}" - no exercises (exercises=${workout.exercises?.length || 0})`);
-          return false;
-        }
-        // Skip rest days or cardio-only workouts
-        const name = (workout.name || '').toLowerCase();
-        const isRestDay = name.includes('descanso') || name.includes('rest') || name.includes('recuperação') || name.includes('recovery');
-        const isCardioOnly = name.includes('cardio') && !name.includes('push') && !name.includes('pull') && !name.includes('legs') && !name.includes('upper') && !name.includes('lower');
-        if (isRestDay || isCardioOnly) {
-          console.log(`[FILTER] Removed "${workout.name}" - rest/cardio-only day`);
-          return false;
-        }
-        // Ensure warmup object exists
-        if (!workout.warmup || typeof workout.warmup !== 'object') {
-          workout.warmup = {
-            description: "Aquecimento específico com 1-2 séries leves do primeiro exercício",
-            duration: "3 minutos",
-            exercises: ["Mobilidade articular", "Série leve do primeiro exercício"]
-          };
-        }
-        return true;
-      });
-      
-      console.log(`Post-processing: After filtering invalid -> ${validWorkouts.length} workouts`);
-      
-      // 2. FORCE trim to expected number of days - THIS IS CRITICAL
-      let finalWorkouts;
-      if (validWorkouts.length > expectedDays) {
-        console.log(`[TRIM] Cutting from ${validWorkouts.length} to ${expectedDays} workouts`);
-        // Take unique workouts up to expectedDays
-        // Prioritize workouts with different names/focuses to ensure variety
-        const uniqueWorkouts = [];
-        const seenNames = new Set<string>();
-        
-        for (const workout of validWorkouts) {
-          // Create a simplified key for deduplication
-          const nameKey = (workout.name || '').toLowerCase().replace(/[^a-z]/g, '');
-          if (!seenNames.has(nameKey)) {
-            seenNames.add(nameKey);
-            uniqueWorkouts.push(workout);
+      // === POST-PROCESSING: FORCE CORRECT NUMBER OF WORKOUTS ===
+      const expectedDays = enrichedValidatedData.trainingDays?.length || 3;
+      console.log(`Post-processing: Expected ${expectedDays} workouts based on trainingDays`);
+
+      if (workoutPlan.workouts && Array.isArray(workoutPlan.workouts)) {
+        const originalCount = workoutPlan.workouts.length;
+        console.log(`Post-processing: AI generated ${originalCount} workouts`);
+
+        // 1. Filter out INVALID workouts (0 exercises, rest days, cardio-only)
+        const validWorkouts = workoutPlan.workouts.filter((workout: any) => {
+          // Must have exercises array with at least 1 exercise
+          if (!workout.exercises || !Array.isArray(workout.exercises) || workout.exercises.length === 0) {
+            console.log(`[FILTER] Removed "${workout.name}" - no exercises (exercises=${workout.exercises?.length || 0})`);
+            return false;
           }
-          if (uniqueWorkouts.length >= expectedDays) break;
-        }
-        
-        // If we still don't have enough unique ones, just take the first N
-        if (uniqueWorkouts.length < expectedDays) {
-          finalWorkouts = validWorkouts.slice(0, expectedDays);
+          // Skip rest days or cardio-only workouts
+          const name = (workout.name || '').toLowerCase();
+          const isRestDay = name.includes('descanso') || name.includes('rest') || name.includes('recuperação') || name.includes('recovery');
+          const isCardioOnly = name.includes('cardio') && !name.includes('push') && !name.includes('pull') && !name.includes('legs') && !name.includes('upper') && !name.includes('lower');
+          if (isRestDay || isCardioOnly) {
+            console.log(`[FILTER] Removed "${workout.name}" - rest/cardio-only day`);
+            return false;
+          }
+          // Ensure warmup object exists
+          if (!workout.warmup || typeof workout.warmup !== 'object') {
+            workout.warmup = {
+              description: "Aquecimento específico com 1-2 séries leves do primeiro exercício",
+              duration: "3 minutos",
+              exercises: ["Mobilidade articular", "Série leve do primeiro exercício"]
+            };
+          }
+          return true;
+        });
+
+        console.log(`Post-processing: After filtering invalid -> ${validWorkouts.length} workouts`);
+
+        // 2. FORCE trim to expected number of days - THIS IS CRITICAL
+        let finalWorkouts;
+        if (validWorkouts.length > expectedDays) {
+          console.log(`[TRIM] Cutting from ${validWorkouts.length} to ${expectedDays} workouts`);
+          // Take unique workouts up to expectedDays
+          // Prioritize workouts with different names/focuses to ensure variety
+          const uniqueWorkouts = [];
+          const seenNames = new Set<string>();
+
+          for (const workout of validWorkouts) {
+            // Create a simplified key for deduplication
+            const nameKey = (workout.name || '').toLowerCase().replace(/[^a-z]/g, '');
+            if (!seenNames.has(nameKey)) {
+              seenNames.add(nameKey);
+              uniqueWorkouts.push(workout);
+            }
+            if (uniqueWorkouts.length >= expectedDays) break;
+          }
+
+          // If we still don't have enough unique ones, just take the first N
+          if (uniqueWorkouts.length < expectedDays) {
+            finalWorkouts = validWorkouts.slice(0, expectedDays);
+          } else {
+            finalWorkouts = uniqueWorkouts.slice(0, expectedDays);
+          }
         } else {
-          finalWorkouts = uniqueWorkouts.slice(0, expectedDays);
+          finalWorkouts = validWorkouts;
+        }
+
+        // 3. REORDER workouts to match the expected dayStructure (Empurrar → Puxar → Pernas)
+        const splitRule = getSplitRule({
+          trainingDays: enrichedValidatedData.trainingDays || [],
+          splitPreference: enrichedValidatedData.splitPreference,
+          experienceLevel: enrichedValidatedData.experienceLevel,
+        });
+
+        const reorderedWorkouts = reorderWorkoutsByDayStructure(finalWorkouts, splitRule.dayStructure);
+
+        // 3b. REORDER EXERCISES within each workout (prioritize user's body areas + large groups)
+        const userPriorities = enrichedValidatedData.bodyAreas || [];
+        const workoutsWithReorderedExercises = reorderedWorkouts.map((workout: any) => {
+          if (workout.exercises && Array.isArray(workout.exercises)) {
+            return {
+              ...workout,
+              exercises: reorderExercisesWithinWorkout(workout.exercises, userPriorities),
+            };
+          }
+          return workout;
+        });
+
+        // 4. Assign workoutPlan.workouts with the REORDERED array
+        workoutPlan.workouts = workoutsWithReorderedExercises;
+
+        // 5. Update weeklyFrequency to match actual workout count
+        workoutPlan.weeklyFrequency = workoutPlan.workouts.length;
+
+        console.log(`Post-processing FINAL: ${originalCount} -> ${workoutPlan.workouts.length} workouts (expected: ${expectedDays})`);
+
+        // 6. Validate the final count
+        if (workoutPlan.workouts.length !== expectedDays) {
+          console.warn(`[WARNING] Final workout count (${workoutPlan.workouts.length}) still differs from expected (${expectedDays})`);
         }
       } else {
-        finalWorkouts = validWorkouts;
+        console.error(`[ERROR] workoutPlan.workouts is not an array:`, typeof workoutPlan.workouts);
       }
-      
-      // 3. REORDER workouts to match the expected dayStructure (Empurrar → Puxar → Pernas)
-      const splitRule = getSplitRule({
-        trainingDays: enrichedValidatedData.trainingDays || [],
-        splitPreference: enrichedValidatedData.splitPreference,
-        experienceLevel: enrichedValidatedData.experienceLevel,
-      });
-      
-      const reorderedWorkouts = reorderWorkoutsByDayStructure(finalWorkouts, splitRule.dayStructure);
-      
-      // 3b. REORDER EXERCISES within each workout (prioritize user's body areas + large groups)
-      const userPriorities = enrichedValidatedData.bodyAreas || [];
-      const workoutsWithReorderedExercises = reorderedWorkouts.map((workout: any) => {
-        if (workout.exercises && Array.isArray(workout.exercises)) {
-          return {
-            ...workout,
-            exercises: reorderExercisesWithinWorkout(workout.exercises, userPriorities),
-          };
+
+      // === VALIDATE THE PLAN ===
+      validationWarnings = validateWorkoutPlan(
+        workoutPlan,
+        filteredExercises,
+        {
+          trainingDays: enrichedValidatedData.trainingDays,
+          injuryAreas: enrichedValidatedData.injuryAreas || [],
+          experienceLevel: enrichedValidatedData.experienceLevel,
+          goal: enrichedValidatedData.goal,
+          includeCardio: enrichedValidatedData.includeCardio,
+          cardioTiming: enrichedValidatedData.cardioTiming,
+          sessionDuration: enrichedValidatedData.sessionDuration,
+          sleepHours: enrichedValidatedData.sleepHours,
+          stressLevel: enrichedValidatedData.stressLevel,
+          bodyAreas: enrichedValidatedData.bodyAreas || [],
         }
-        return workout;
-      });
-      
-      // 4. Assign workoutPlan.workouts with the REORDERED array
-      workoutPlan.workouts = workoutsWithReorderedExercises;
-      
-      // 5. Update weeklyFrequency to match actual workout count
-      workoutPlan.weeklyFrequency = workoutPlan.workouts.length;
-      
-      console.log(`Post-processing FINAL: ${originalCount} -> ${workoutPlan.workouts.length} workouts (expected: ${expectedDays})`);
-      
-      // 6. Validate the final count
-      if (workoutPlan.workouts.length !== expectedDays) {
-        console.warn(`[WARNING] Final workout count (${workoutPlan.workouts.length}) still differs from expected (${expectedDays})`);
+      );
+
+      if (validationWarnings.errors.length > 0) {
+        console.error("Workout plan validation ERRORS:", validationWarnings.errors);
       }
-    } else {
-      console.error(`[ERROR] workoutPlan.workouts is not an array:`, typeof workoutPlan.workouts);
+
+      if (validationWarnings.warnings.length > 0) {
+        console.warn("Workout plan validation warnings:", validationWarnings.warnings);
+      }
+
+     } catch (attemptError) {
+      console.error(`[ALEX] Tentativa ${alexAttempt} falhou:`, attemptError instanceof Error ? attemptError.message : attemptError);
+      if (alexBest || alexAttempt >= ALEX_MAX_ATTEMPTS || Date.now() - alexStartedAt > ALEX_TIME_BUDGET_MS) {
+        if (alexBest) break;
+        throw attemptError;
+      }
+      continue;
+     }
+
+      const alexCheck = checkAlexRules(workoutPlan, alexCtx);
+      console.log(`[ALEX] Tentativa ${alexAttempt}: ${alexCheck.blocking.length} bloqueio(s)`, alexCheck.blocking);
+      if (!alexBest || alexCheck.blocking.length < alexBest.alex.blocking.length) {
+        alexBest = { plan: workoutPlan, validation: validationWarnings, alex: alexCheck, attempt: alexAttempt };
+      }
+      if (alexCheck.blocking.length === 0) break;
+      if (Date.now() - alexStartedAt > ALEX_TIME_BUDGET_MS) {
+        console.warn("[ALEX] Sem tempo para nova tentativa; fica a melhor até aqui.");
+        break;
+      }
+      // Nova geração com a lista do que corrigir (não reenvia o plano inteiro: menos tokens e menos tempo)
+      aiMessages[1] = { role: "user", content: userPrompt + "\n\n" + buildRetryMessage(alexCheck.blocking) };
     }
 
-    // === VALIDATE THE PLAN ===
-    const validationWarnings = validateWorkoutPlan(
-      workoutPlan,
-      filteredExercises,
-      {
-        trainingDays: enrichedValidatedData.trainingDays,
-        injuryAreas: enrichedValidatedData.injuryAreas || [],
-        experienceLevel: enrichedValidatedData.experienceLevel,
-        goal: enrichedValidatedData.goal,
-        includeCardio: enrichedValidatedData.includeCardio,
-        cardioTiming: enrichedValidatedData.cardioTiming,
-        sessionDuration: enrichedValidatedData.sessionDuration,
-        sleepHours: enrichedValidatedData.sleepHours,
-        stressLevel: enrichedValidatedData.stressLevel,
-        bodyAreas: enrichedValidatedData.bodyAreas || [],
-      }
-    );
-    
-    if (validationWarnings.errors.length > 0) {
-      console.error("Workout plan validation ERRORS:", validationWarnings.errors);
+    if (!alexBest) throw new Error("Nenhuma tentativa gerou um plano válido");
+    workoutPlan = alexBest.plan;
+    validationWarnings = alexBest.validation;
+
+    // Progressão de 8 semanas do Alex (vem do código, não da IA)
+    workoutPlan.progressionPlan = buildAlexProgressionPlan(enrichedValidatedData.experienceLevel ?? null);
+    workoutPlan.alexReview = {
+      passed: alexBest.alex.blocking.length === 0,
+      attempt: alexBest.attempt,
+      pendingIssues: alexBest.alex.blocking,
+      notes: alexBest.alex.notes,
+      volumeWithCredits: alexBest.alex.volume.credited,
+      goalNotice: alexGoalRule.notice,
+    };
+    if (alexGoalRule.notice) {
+      validationWarnings.warnings.push(alexGoalRule.notice);
+      // plan.warnings é o que a aluna vê e o que o app salva
+      workoutPlan.warnings = [alexGoalRule.notice, ...(Array.isArray(workoutPlan.warnings) ? workoutPlan.warnings : [])];
     }
-    
-    if (validationWarnings.warnings.length > 0) {
-      console.warn("Workout plan validation warnings:", validationWarnings.warnings);
+    if (alexBest.alex.blocking.length > 0) {
+      validationWarnings.warnings.push(
+        ...alexBest.alex.blocking.map((b) => `[Revisão do treinador] ${b}`),
+      );
     }
 
     // Calculate REAL volume from exercises (replace AI's declared values)
@@ -3921,7 +4019,8 @@ serve(async (req) => {
     console.log("Volume comparison - Calculated:", JSON.stringify(calculatedVolume));
     
     // Replace with calculated volume
-    workoutPlan.weeklyVolume = calculatedVolume;
+    // Volume salvo = séries diretas pelo grupo do CATÁLOGO (mesma conta da conferência do Alex)
+    workoutPlan.weeklyVolume = { ...calculatedVolume, ...alexBest.alex.volume.direct };
 
     console.log("Successfully generated workout plan for user:", userId);
 

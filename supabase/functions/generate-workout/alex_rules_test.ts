@@ -1,0 +1,160 @@
+import { assert, assertEquals } from "https://deno.land/std@0.168.0/testing/asserts.ts";
+import {
+  applyAlexGoalRule,
+  buildAlexProgressionPlan,
+  checkAlexRules,
+  countVolumeWithCredits,
+  minReserve,
+} from "./alex_rules.ts";
+
+const ex = (name: string, muscleGroup: string, sets: number, reps = "8-12") => ({ name, muscleGroup, sets, reps });
+
+Deno.test("2 dias de hipertrofia vira força em 2 dias", () => {
+  const r = applyAlexGoalRule("hypertrophy", 2);
+  assertEquals(r.effectiveGoal, "health");
+  assert(r.notice);
+  assertEquals(applyAlexGoalRule("hypertrophy", 3).effectiveGoal, "hypertrophy");
+});
+
+Deno.test("créditos da tabela A9", () => {
+  const v = countVolumeWithCredits({
+    workouts: [{
+      exercises: [
+        ex("Remada Curvada com Halteres", "Costas", 3),
+        ex("Puxada Frontal", "Costas", 3),
+        ex("Supino Reto com Halteres", "Peito", 3),
+        ex("Agachamento Búlgaro", "Quadríceps", 3),
+        ex("Agachamento Livre", "Quadríceps", 3),
+        ex("Stiff com Halteres", "Posterior de coxa", 3),
+      ],
+    }],
+  });
+  assertEquals(v.direct.back, 6);
+  assertEquals(v.credited.biceps, 6);
+  assertEquals(v.credited.scapular_belt, 3);
+  assertEquals(v.rowSets, 3);
+  assertEquals(v.credited.triceps, 3);
+  assertEquals(v.credited.shoulders, 3);
+  assertEquals(v.credited.glutes, 6); // búlgaro + stiff; agachamento bilateral não dá crédito
+  assertEquals(v.direct.glutes, 0);
+});
+
+const ctxBase = {
+  goal: "hypertrophy",
+  experienceLevel: "intermediate",
+  maxSetsPerSession: 20,
+  chestIsPriority: false,
+  trainingDaysCount: 3,
+};
+
+function okPlan() {
+  const w = [
+    ex("Supino Reto com Halteres", "Peito", 4), ex("Remada Curvada", "Costas", 4), ex("Agachamento Búlgaro", "Quadríceps", 4),
+    ex("Stiff", "Posterior de coxa", 4), ex("Prancha", "Core", 4, "30-45s"),
+  ];
+  // 3 dias × 20 séries
+  return { workouts: [1, 2, 3].map((i) => ({ name: `T${i}`, exercises: [...w] })) };
+}
+
+Deno.test("plano que cumpre os mínimos só falha na panturrilha e na proporção", () => {
+  const plan = okPlan();
+  const names = new Set(plan.workouts[0].exercises.map((e) => e.name.toLowerCase()));
+  const r = checkAlexRules(plan, { ...ctxBase, catalogNames: names });
+  // costas 12 = 1.0 × peito 12 → barra; panturrilha 0 → barra
+  assert(r.blocking.some((b) => b.startsWith("Costas")));
+  assert(r.blocking.some((b) => b.startsWith("calves")));
+  assertEquals(r.blocking.length, 2, r.blocking.join("\n"));
+});
+
+Deno.test("fora do catálogo, séries por sessão e repetição acima de 15 barram", () => {
+  const plan = { workouts: [{ name: "A", exercises: [ex("Inventado", "Peito", 22, "15-20")] }] };
+  const r = checkAlexRules(plan, { ...ctxBase, catalogNames: new Set() });
+  assert(r.blocking.some((b) => b.includes("fora do catálogo")));
+  assert(r.blocking.some((b) => b.includes("22 séries")));
+  assert(r.blocking.some((b) => b.includes("acima de 15")));
+});
+
+Deno.test("30 min × 3 dias: mínimos viram aviso, não trava", () => {
+  const plan = { workouts: [{ name: "A", exercises: [ex("Supino", "Peito", 3), ex("Remada", "Costas", 4)] }] };
+  const r = checkAlexRules(plan, { ...ctxBase, maxSetsPerSession: 14, catalogNames: new Set(["supino", "remada"]) });
+  assertEquals(r.blocking.length, 0, r.blocking.join("\n"));
+  assert(r.notes.some((n) => n.includes("o treinador revisa")));
+});
+
+Deno.test("progressão tem 8 semanas e nenhum deload", () => {
+  for (const lvl of ["beginner", "intermediate"]) {
+    const p = buildAlexProgressionPlan(lvl);
+    assertEquals(Object.keys(p).length, 8);
+    assert(!JSON.stringify(p).toLowerCase().includes("deload"));
+  }
+});
+
+Deno.test("nomes de grupo do catálogo real", () => {
+  const v = countVolumeWithCredits({ workouts: [{ exercises: [
+    ex("Mesa flexora", "Posteriores de Coxa", 3), ex("Puxada pegada aberta/Máquina/Cabos", "Grande Dorsal", 3),
+    ex("Panturrilha", "Gastrocnêmios", 3), ex("Remada peg. aberta/Bco Alto/Barra", "Cintura Escapular", 3),
+    ex("Bike", "Cardio", 1), ex("Abdominal", "Abdômen", 3), ex("Supino reto/Halter", "Peitoral", 3),
+  ] }] });
+  assertEquals(v.direct.hamstrings, 3);
+  assertEquals(v.direct.back, 3);
+  assertEquals(v.credited.biceps, 3);
+  assertEquals(v.direct.calves, 3);
+  assertEquals(v.direct.scapular_belt, 3);
+  assertEquals(v.direct.core, 3);
+  assertEquals(v.direct.chest, 3);
+  assertEquals(v.unknownGroups.length, 0);
+});
+
+Deno.test("grupo vem do catálogo, não da IA", () => {
+  const groups = new Map([["supino reto/halter", "Peitoral"]]);
+  const v = countVolumeWithCredits({ workouts: [{ exercises: [ex("Supino reto/Halter", "Costas", 4)] }] }, groups);
+  assertEquals(v.direct.chest, 4);
+  assertEquals(v.direct.back, 0);
+});
+
+Deno.test("falha, drop set e reserva < 2 barram", () => {
+  const plan = { workouts: [{ name: "A", exercises: [
+    { name: "Supino", muscleGroup: "Peito", sets: 3, reps: "8-12", intensity: "1-2 RR" },
+    { name: "Remada", muscleGroup: "Costas", sets: 3, reps: "8-12", intensity: "2-3 RR", notes: "drop set na última" },
+    { name: "Leg", muscleGroup: "Quadríceps", sets: 3, reps: "8-12", intensity: "2-3 RR", notes: "pare 2 antes da falha" },
+  ] }] };
+  const r = checkAlexRules(plan, { ...ctxBase, goal: "health", catalogNames: new Set(["supino", "remada", "leg"]) });
+  assert(r.blocking.some((b) => b.includes("Remada") && b.includes("proibidos")));
+  assert(!r.blocking.some((b) => b.includes("proibidos") && b.includes("Leg")));
+  assert(r.blocking.some((b) => b.includes("Supino (1-2 RR)")));
+});
+
+Deno.test("reserva em formatos RR e RIR", () => {
+  assertEquals(minReserve("2-3 RR"), 2);
+  assertEquals(minReserve("1 RIR"), 1);
+  assertEquals(minReserve("RIR 1"), 1);
+  assertEquals(minReserve("2-1 RR"), 1);
+  assertEquals(minReserve("FC 50-65% máx"), null);
+});
+
+Deno.test("exceção do Alex: treinada, 30 min, máquina/cabo, drop set ou myo-reps", () => {
+  const plan = { workouts: [{ name: "A", exercises: [
+    { name: "Cadeira extensora", muscleGroup: "Quadríceps", sets: 3, reps: "10-12", intensity: "2-3 RR", notes: "Última série: drop set" },
+    { name: "Supino reto/Halter", muscleGroup: "Peitoral", sets: 3, reps: "8-12", intensity: "2-3 RR", notes: "Última série: drop set" },
+    { name: "Puxada", muscleGroup: "Grande Dorsal", sets: 3, reps: "8-12", intensity: "2-3 RR", notes: "rest-pause" },
+  ] }] };
+  const eq = new Map([["cadeira extensora", "Máquina/Placas"], ["supino reto/halter", "Halter"], ["puxada", "Cabos"]]);
+  const names = new Set(eq.keys());
+  const base = { ...ctxBase, goal: "health", catalogNames: names, catalogEquipment: eq };
+  plan.workouts[0].exercises.push(
+    { name: "Cadeira flexora", muscleGroup: "Posteriores de Coxa", sets: 3, reps: "10-12", intensity: "2-3 RR", notes: "drop set" },
+    { name: "Cadeira abdutora", muscleGroup: "Glúteos", sets: 3, reps: "10-12", intensity: "2-3 RR", notes: "Última série até a falha" },
+  );
+  eq.set("cadeira flexora", "Máquina"); eq.set("cadeira abdutora", "Máquina"); names.add("cadeira flexora"); names.add("cadeira abdutora");
+  const trained = checkAlexRules(plan, { ...base, experienceLevel: "intermediate", sessionDuration: "30min" });
+  const msg = trained.blocking.find((b) => b.includes("proibidos")) ?? "";
+  assert(!msg.includes("Cadeira extensora"));
+  assert(msg.includes("Supino reto/Halter")); // peso livre
+  assert(msg.includes("Puxada")); // rest-pause nunca
+  assert(msg.includes("Cadeira flexora")); // sem "última série"
+  assert(msg.includes("Cadeira abdutora")); // falha sem drop set/myo-reps
+  const beginner = checkAlexRules(plan, { ...base, experienceLevel: "beginner", sessionDuration: "30min" });
+  assert((beginner.blocking.find((b) => b.includes("proibidos")) ?? "").includes("Cadeira extensora"));
+  const longer = checkAlexRules(plan, { ...base, experienceLevel: "advanced", sessionDuration: "60min" });
+  assert((longer.blocking.find((b) => b.includes("proibidos")) ?? "").includes("Cadeira extensora"));
+});

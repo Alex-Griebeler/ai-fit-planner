@@ -1,0 +1,398 @@
+// ═══════════════════════════════════════════════════════════════════════════════
+//  REGRAS DO TREINADOR ALEX GRIEBELER (v2, ratificadas em 02/10 e 09/11/2026)
+//  Fonte: PRESCRICAO-IA-REVISAO-E-ADAPTACAO-v2.md, seção 5.4 (Codex GO).
+//  Estas regras PREVALECEM sobre as regras antigas do gerador.
+//  Arquivo puro (sem Deno/Supabase) para poder ser testado com `deno test`.
+// ═══════════════════════════════════════════════════════════════════════════════
+
+export type MuscleKey =
+  | "chest" | "back" | "quadriceps" | "hamstrings" | "glutes" | "core"
+  | "shoulders" | "scapular_belt" | "biceps" | "triceps" | "calves";
+
+export const LARGE_GROUPS: MuscleKey[] = ["chest", "back", "quadriceps", "hamstrings", "glutes", "core"];
+export const MEDIUM_SMALL_GROUPS: MuscleKey[] = ["shoulders", "scapular_belt", "biceps", "triceps", "calves"];
+
+export const ALEX_LARGE_MIN = 10;      // mínimo por grupo grande (força e hipertrofia)
+export const ALEX_LARGE_MAX = 20;      // teto por grupo (séries diretas)
+export const ALEX_MEDIUM_SMALL_MIN = 6;
+export const ALEX_MIN_ROW_SETS = 6;    // remada mínima para dar crédito à cintura escapular
+export const ALEX_PULL_PUSH_MIN = 1.2; // puxar 20–40% acima de empurrar
+export const ALEX_PULL_PUSH_MAX = 1.4;
+export const ALEX_MAX_REPS_HYPERTROPHY = 15;
+export const ALEX_MAX_ATTEMPTS = 3;    // 1 geração + 2 novas tentativas
+
+/** Força e hipertrofia exigem 3+ dias. Com 2 dias vira "força em 2 dias" (volume do objetivo saúde). */
+export function applyAlexGoalRule(goal: string | null | undefined, trainingDaysCount: number): {
+  effectiveGoal: string | null;
+  notice: string | null;
+} {
+  if (goal === "hypertrophy" && trainingDaysCount < 3) {
+    return {
+      effectiveGoal: "health",
+      notice:
+        "Ganho de massa exige no mínimo 3 dias por semana. Com " + trainingDaysCount +
+        " dia(s), o plano foi montado como força em 2 dias (carga subindo e regularidade), sem promessa de hipertrofia.",
+    };
+  }
+  return { effectiveGoal: goal ?? null, notice: null };
+}
+
+export function stripAccents(s: string): string {
+  return s.normalize("NFD").replace(/[̀-ͯ]/g, "").toLowerCase().trim();
+}
+
+const GROUP_MAP: Record<string, MuscleKey> = {
+  "peito": "chest", "peitoral": "chest", "chest": "chest",
+  "costas": "back", "dorsal": "back", "grande dorsal": "back", "back": "back",
+  "ombro": "shoulders", "ombros": "shoulders", "deltoides": "shoulders", "shoulders": "shoulders",
+  "biceps": "biceps", "triceps": "triceps",
+  "quadriceps": "quadriceps",
+  "posterior": "hamstrings", "posteriores": "hamstrings", "posterior de coxa": "hamstrings",
+  "isquiotibiais": "hamstrings", "hamstrings": "hamstrings", "posteriores de coxa": "hamstrings",
+  "gluteo": "glutes", "gluteos": "glutes", "glutes": "glutes",
+  "panturrilha": "calves", "panturrilhas": "calves", "calves": "calves",
+  "gastrocnemio": "calves", "gastrocnemios": "calves", "solear": "calves", "soleo": "calves",
+  "core": "core", "abdomen": "core", "abdominal": "core", "lombar": "core", "lower_back": "core",
+  "cintura escapular": "scapular_belt", "cintura_escapular": "scapular_belt",
+  "escapular": "scapular_belt", "escapulares": "scapular_belt", "scapular_belt": "scapular_belt",
+};
+
+/** Grupos do catálogo que não entram em nenhuma regra de volume do Alex (não geram aviso). */
+const IGNORED_GROUPS = new Set(["cardio", "adutores", "antebraco", "trapezio superior", "trapezio"]);
+
+export function normalizeMuscle(group: string | null | undefined): MuscleKey | null {
+  if (!group) return null;
+  return GROUP_MAP[stripAccents(group)] ?? null;
+}
+
+/**
+ * Tabela de créditos (A9). A série conta 1 para o grupo principal e 1 para cada grupo
+ * que o exercício trabalha de forma importante. Só os exercícios listados pelo Alex dão crédito.
+ * O crédito completa o mínimo, não substitui (exceto glúteo).
+ */
+export function creditsFor(name: string, main: MuscleKey): MuscleKey[] {
+  const n = stripAccents(name);
+  const credits: MuscleKey[] = [];
+  if (main === "back") {
+    if (n.includes("remada")) credits.push("biceps", "scapular_belt");
+    else if (n.includes("puxada") || n.includes("barra fixa") || n.includes("pulldown")) credits.push("biceps");
+  }
+  if (main === "chest") {
+    if (n.includes("supino") || n.includes("flexao")) credits.push("triceps", "shoulders");
+  }
+  if (main === "quadriceps") {
+    const unilateralLegPress = n.includes("leg press") && /(unilat|uni-lat|unil)/.test(n);
+    if (n.includes("bulgaro") || unilateralLegPress) credits.push("glutes");
+  }
+  if (main === "hamstrings") {
+    if (n.includes("stiff")) credits.push("glutes");
+  }
+  return credits;
+}
+
+export interface VolumeCount {
+  direct: Record<MuscleKey, number>;
+  credited: Record<MuscleKey, number>; // direto + crédito
+  rowSets: number;
+  pushSets: number; // séries diretas de peito
+  pullSets: number; // séries diretas de costas
+  unknownGroups: string[];
+}
+
+function emptyRecord(): Record<MuscleKey, number> {
+  return {
+    chest: 0, back: 0, quadriceps: 0, hamstrings: 0, glutes: 0, core: 0,
+    shoulders: 0, scapular_belt: 0, biceps: 0, triceps: 0, calves: 0,
+  };
+}
+
+/**
+ * O grupo principal vem do CATÁLOGO (nome exato), nunca do que a IA declarou.
+ * Só cai no grupo declarado pela IA se o exercício não estiver no catálogo (o que já barra o plano).
+ */
+// deno-lint-ignore no-explicit-any
+export function countVolumeWithCredits(plan: any, catalogGroups?: Map<string, string>): VolumeCount {
+  const direct = emptyRecord();
+  const credited = emptyRecord();
+  let rowSets = 0;
+  const unknownGroups: string[] = [];
+  for (const workout of plan?.workouts ?? []) {
+    for (const ex of workout?.exercises ?? []) {
+      const sets = Number(ex?.sets) || 0;
+      if (sets <= 0) continue;
+      const groupName = catalogGroups?.get(String(ex?.name ?? "").toLowerCase().trim()) ?? ex?.muscleGroup;
+      const main = normalizeMuscle(groupName);
+      if (!main) {
+        if (groupName && !IGNORED_GROUPS.has(stripAccents(String(groupName)))) {
+          unknownGroups.push(String(groupName));
+        }
+        continue;
+      }
+      direct[main] += sets;
+      credited[main] += sets;
+      const extra = creditsFor(String(ex?.name ?? ""), main);
+      for (const g of extra) credited[g] += sets;
+      if (main === "back" && stripAccents(String(ex?.name ?? "")).includes("remada")) rowSets += sets;
+    }
+  }
+  return { direct, credited, rowSets, pushSets: direct.chest, pullSets: direct.back, unknownGroups };
+}
+
+export interface AlexCheckContext {
+  goal: string | null;            // objetivo efetivo (depois de applyAlexGoalRule)
+  experienceLevel: string | null;
+  maxSetsPerSession: number;
+  chestIsPriority: boolean;
+  catalogNames: Set<string>;      // nomes do catálogo em minúsculas, sem espaços nas pontas
+  catalogGroups?: Map<string, string>; // nome do catálogo (minúsculas) → muscle_group do catálogo
+  catalogEquipment?: Map<string, string>; // nome do catálogo (minúsculas) → equipment do catálogo
+  sessionDuration?: string | null;
+  trainingDaysCount: number;
+}
+
+/**
+ * Menor total semanal de séries diretas que fecha os mínimos de hipertrofia:
+ * peito 10 + costas 12 (1,2 × peito) + quadríceps 10 + posteriores 10 + core 10 + panturrilha 6.
+ * Glúteo, ombro, bíceps, tríceps e cintura escapular fecham por crédito.
+ */
+export const ALEX_MIN_WEEKLY_DIRECT_SETS_HYPERTROPHY = 58;
+
+export interface AlexCheckResult {
+  blocking: string[]; // motivos que pedem nova tentativa
+  notes: string[];    // avisos para o treinador revisar
+  volume: VolumeCount;
+}
+
+/** Exceção do Alex (29/11): treinada + sessão de 30 min → drop set ou myo-reps na ÚLTIMA série de máquina/cabo. */
+const FAILURE_EXCEPTION_METHOD = /(drop[- ]?set|myo[- ]?rep)/i;
+const LAST_SET = /(ultima serie|last set)/i;
+const REST_PAUSE = /rest[- ]?pause/i;
+const MACHINE_OR_CABLE = /^(maquina|cabo|cabos|puxador|leg press|hack machine)/;
+
+export function failureExceptionApplies(ctx: { experienceLevel: string | null; sessionDuration?: string | null }, equipment: string | undefined): boolean {
+  const trained = ctx.experienceLevel === "intermediate" || ctx.experienceLevel === "advanced";
+  return trained && ctx.sessionDuration === "30min" && !!equipment && MACHINE_OR_CABLE.test(stripAccents(equipment));
+}
+
+const FORBIDDEN_METHOD = /(ate a falha|ate falha|to failure|drop[- ]?set|rest[- ]?pause|myo[- ]?rep|\b0\s*-?\s*1?\s*rr\b)/i;
+
+/** Menor reserva declarada em "2-3 RR", "1 RIR", "RIR 1", "2-1 RR". null se não houver RR/RIR. */
+export function minReserve(intensity: unknown): number | null {
+  const t = String(intensity ?? "");
+  if (!/\b(rr|rir)\b/i.test(t)) return null;
+  const nums = t.match(/\d+/g);
+  if (!nums) return null;
+  return Math.min(...nums.map(Number));
+}
+
+const NO_REP_CAP = new Set<MuscleKey>(["core", "calves"]);
+
+function maxReps(reps: unknown): number | null {
+  const nums = String(reps ?? "").match(/\d+/g);
+  if (!nums) return null;
+  // "30-45s" (isometria) não é repetição
+  if (/s\b|seg/i.test(String(reps))) return null;
+  return Math.max(...nums.map(Number));
+}
+
+// deno-lint-ignore no-explicit-any
+export function checkAlexRules(plan: any, ctx: AlexCheckContext): AlexCheckResult {
+  const blocking: string[] = [];
+  const notes: string[] = [];
+  const volume = countVolumeWithCredits(plan, ctx.catalogGroups);
+  const strict = ctx.goal === "hypertrophy";
+  // Se o tempo × dias não comporta os mínimos, a falta vira aviso para o treinador decidir (não trava).
+  const weeklyCapacity = ctx.maxSetsPerSession * ctx.trainingDaysCount;
+  const feasible = weeklyCapacity >= ALEX_MIN_WEEKLY_DIRECT_SETS_HYPERTROPHY;
+  const minimumIssues = feasible ? blocking : notes;
+  if (strict && !feasible) {
+    notes.push(
+      `Com ${ctx.trainingDaysCount} dia(s) de até ${ctx.maxSetsPerSession} séries cabem ${weeklyCapacity} séries por semana; os mínimos de ganho de massa pedem cerca de ${ALEX_MIN_WEEKLY_DIRECT_SETS_HYPERTROPHY}. Plano de hipertrofia mantido com o maior volume que cabe; o treinador revisa.`,
+    );
+  }
+
+  // 1. Exercício fora do catálogo: sempre barra.
+  const outside: string[] = [];
+  for (const w of plan?.workouts ?? []) {
+    for (const ex of w?.exercises ?? []) {
+      const name = String(ex?.name ?? "").toLowerCase().trim();
+      if (name && !ctx.catalogNames.has(name)) outside.push(String(ex.name));
+    }
+  }
+  if (outside.length > 0) {
+    blocking.push(`Exercícios fora do catálogo (use o nome EXATO da lista): ${[...new Set(outside)].slice(0, 8).join("; ")}`);
+  }
+
+  // 2. Séries por sessão acima do máximo do tempo: sempre barra.
+  for (const w of plan?.workouts ?? []) {
+    const total = (w?.exercises ?? []).reduce((s: number, ex: { sets?: number }) => s + (Number(ex?.sets) || 0), 0);
+    if (total > ctx.maxSetsPerSession) {
+      blocking.push(`Treino "${w?.name}" tem ${total} séries; o máximo para o tempo dela é ${ctx.maxSetsPerSession}.`);
+    }
+  }
+
+  // 2b. Nunca até a falha: sem drop set, rest-pause, myo-reps; intensidade da semana 1 com reserva ≥ 2.
+  const forbidden: string[] = [];
+  const lowReserve: string[] = [];
+  for (const w of plan?.workouts ?? []) {
+    for (const ex of w?.exercises ?? []) {
+      const text = [ex?.intensity, ex?.notes, ex?.method, ex?.technique, ex?.observations]
+        .filter(Boolean).map(String).join(" ");
+      const plain = stripAccents(text);
+      if (FORBIDDEN_METHOD.test(plain)) {
+        const equipment = ctx.catalogEquipment?.get(String(ex?.name ?? "").toLowerCase().trim());
+        const excepted = failureExceptionApplies(ctx, equipment) && FAILURE_EXCEPTION_METHOD.test(plain) && LAST_SET.test(plain) && !REST_PAUSE.test(plain);
+        if (!excepted) forbidden.push(String(ex?.name));
+      }
+      const reserve = minReserve(ex?.intensity);
+      if (reserve !== null && reserve < 2) lowReserve.push(`${ex?.name} (${ex?.intensity})`);
+    }
+  }
+  if (forbidden.length > 0) {
+    blocking.push(`Métodos até a falha (drop set, rest-pause, myo-reps, falha) são proibidos aqui (só aluna treinada, sessão de 30 min, última série de máquina/cabo, drop set ou myo-reps): ${[...new Set(forbidden)].slice(0, 6).join("; ")}.`);
+  }
+  if (lowReserve.length > 0) {
+    blocking.push(`"intensity" deve ser a da semana 1 ("2-3 RR"): ${lowReserve.slice(0, 6).join("; ")}.`);
+  }
+
+  // 3. Puxar acima de empurrar (séries diretas de costas × peito).
+  if (volume.pushSets > 0) {
+    const ratio = volume.pullSets / volume.pushSets;
+    const min = ctx.chestIsPriority ? 1.0 : ALEX_PULL_PUSH_MIN;
+    if (ratio < min) {
+      blocking.push(
+        `Costas (${volume.pullSets}) precisa ter pelo menos ${Math.ceil(volume.pushSets * min)} séries para ${volume.pushSets} de peito (puxar ${ctx.chestIsPriority ? "igual a" : "20–40% acima de"} empurrar).`,
+      );
+    } else if (!ctx.chestIsPriority && ratio > ALEX_PULL_PUSH_MAX) {
+      notes.push(`Costas ${volume.pullSets} × peito ${volume.pushSets}: puxar mais de 40% acima de empurrar.`);
+    }
+  }
+
+  if (strict) {
+    // 4. Grupos grandes: mínimo 10. Peito, costas, quadríceps, posteriores e core por série direta;
+    //    glúteo pode fechar com crédito (búlgaro, leg press unilateral, stiff).
+    for (const g of LARGE_GROUPS) {
+      const have = g === "glutes" ? volume.credited[g] : volume.direct[g];
+      if (have < ALEX_LARGE_MIN) {
+        minimumIssues.push(
+          `${g}: ${have} séries por semana; o mínimo é ${ALEX_LARGE_MIN}${g === "glutes" ? " (contando búlgaro, leg press unilateral e stiff)" : " em séries em que o grupo é o principal"}.`,
+        );
+      }
+    }
+    // 5. Teto de 20 séries diretas por grupo.
+    for (const g of [...LARGE_GROUPS, ...MEDIUM_SMALL_GROUPS]) {
+      if (volume.direct[g] > ALEX_LARGE_MAX) {
+        blocking.push(`${g}: ${volume.direct[g]} séries diretas por semana; o máximo é ${ALEX_LARGE_MAX}.`);
+      }
+    }
+    // 6. Médios e pequenos: mínimo 6 contando os créditos.
+    for (const g of MEDIUM_SMALL_GROUPS) {
+      if (g === "scapular_belt") continue;
+      const have = g === "calves" ? volume.direct[g] : volume.credited[g];
+      if (have < ALEX_MEDIUM_SMALL_MIN) {
+        minimumIssues.push(`${g}: ${have} séries por semana (com créditos); o mínimo é ${ALEX_MEDIUM_SMALL_MIN}.`);
+      }
+    }
+    // 7. Cintura escapular: ≥6 séries de remada OU ≥6 séries diretas de cintura escapular.
+    if (volume.rowSets < ALEX_MIN_ROW_SETS && volume.direct.scapular_belt < ALEX_MEDIUM_SMALL_MIN) {
+      minimumIssues.push(
+        `Cintura escapular: ${volume.rowSets} séries de remada e ${volume.direct.scapular_belt} diretas. Precisa de pelo menos ${ALEX_MIN_ROW_SETS} de remada ou ${ALEX_MEDIUM_SMALL_MIN} diretas.`,
+      );
+    }
+    // 8. Hipertrofia nunca acima de 15 repetições (core e panturrilha fora).
+    const highReps: string[] = [];
+    for (const w of plan?.workouts ?? []) {
+      for (const ex of w?.exercises ?? []) {
+          const g = normalizeMuscle(ctx.catalogGroups?.get(String(ex?.name ?? "").toLowerCase().trim()) ?? ex?.muscleGroup);
+        if (g && NO_REP_CAP.has(g)) continue;
+        const r = maxReps(ex?.reps);
+        if (r !== null && r > ALEX_MAX_REPS_HYPERTROPHY) highReps.push(`${ex.name} (${ex.reps})`);
+      }
+    }
+    if (highReps.length > 0) {
+      blocking.push(`Repetições acima de ${ALEX_MAX_REPS_HYPERTROPHY}: ${highReps.slice(0, 6).join("; ")}.`);
+    }
+  }
+
+  if (volume.unknownGroups.length > 0) {
+    notes.push(`Grupos musculares não reconhecidos na contagem: ${[...new Set(volume.unknownGroups)].join(", ")}.`);
+  }
+
+  return { blocking, notes, volume };
+}
+
+/** Feedback para a nova tentativa da IA. */
+export function buildRetryMessage(blocking: string[]): string {
+  return [
+    "O plano anterior foi REPROVADO pela conferência automática do treinador. Corrija TODOS os pontos abaixo e devolva o plano COMPLETO em JSON, no mesmo formato:",
+    ...blocking.map((b, i) => `${i + 1}. ${b}`),
+    "Não mude o que já estava certo. Use apenas nomes EXATOS do catálogo.",
+  ].join("\n");
+}
+
+/**
+ * Progressão de 8 semanas = 2 ciclos de 4 semanas (A3, A4, D7, D8). Determinística: vem do código, não da IA.
+ */
+export function buildAlexProgressionPlan(experienceLevel: string | null): Record<string, string> {
+  const beginner = experienceLevel === "beginner" || !experienceLevel;
+  const cycle1 = beginner
+    ? {
+      week1: "Ciclo 1, semana 1 (base): uma série a menos em cada exercício. 8 a 12 repetições. Pare quando ainda faria 2 ou 3 com a mesma técnica. Anote, em cada série, as repetições feitas e quantas ainda faria.",
+      week2: "Ciclo 1, semana 2 (base): todas as séries. 8 a 12 repetições, parando quando ainda faria 2 ou 3. A carga sai do que você anotou: bateu o topo da faixa com essa sobra, sobe o menor degrau.",
+      week3: "Ciclo 1, semana 3 (base): mesmos exercícios. Continue parando com 2 ou 3 de sobra e subindo a carga pelo que anotou.",
+      week4: "Ciclo 1, semana 4 (base): mesmos exercícios, ainda com 2 ou 3 de sobra. Revisão do treinador com o que você anotou.",
+    }
+    : {
+      week1: "Ciclo 1, semana 1 (calibragem): uma série a menos em cada exercício. Pare quando ainda faria 2 ou 3 com a mesma técnica. Anote, em cada série, as repetições feitas e quantas ainda faria.",
+      week2: "Ciclo 1, semana 2 (consolidação): todas as séries. Pare quando ainda faria 2. A carga sai do que você anotou: bateu o topo da faixa com essa sobra, sobe o menor degrau (até ~5%).",
+      week3: "Ciclo 1, semana 3 (intensificação): pare quando ainda faria 1 ou 2.",
+      week4: "Ciclo 1, semana 4 (choque controlado): em máquina, cabo e exercício isolado, pare quando ainda faria 1. Em agachamento, terra romeno e supino com barra ou halter, pare quando ainda faria 1 ou 2. Nunca até a falha. Revisão do treinador com o que você anotou.",
+    };
+  return {
+    ...cycle1,
+    week5: "Ciclo 2, semana 5 (calibragem): o treinador pode trocar exercícios pela mesma família (outro implemento ou ângulo). Uma série a menos. Pare quando ainda faria 2 ou 3. Anote cada série.",
+    week6: "Ciclo 2, semana 6 (consolidação): todas as séries. Pare quando ainda faria 2. Suba a carga pelo que anotou.",
+    week7: "Ciclo 2, semana 7 (intensificação): pare quando ainda faria 1 ou 2.",
+    week8: "Ciclo 2, semana 8 (choque controlado): máquina, cabo e isolado com 1 de sobra; agachamento, terra romeno e supino livres com 1 ou 2. Nunca até a falha.",
+  };
+}
+
+export const ALEX_PROGRESSION_RULES: string[] = [
+  "8 semanas = 2 ciclos de 4 semanas. Sem semana de deload e sem treino até a falha.",
+  "Semana 1: calibragem (uma série a menos), reserva 2–3",
+  "Semana 2: consolidação, reserva 2",
+  "Semana 3: intensificação, reserva 1–2",
+  "Semana 4: choque controlado: máquina/cabo/isolado reserva 1; multiarticular livre reserva 1–2",
+  "Progressão: bateu o topo da faixa com a reserva certa → sobe o menor degrau (até ~5%); degrau acima de 10% → primeiro sobe repetições",
+];
+
+export const ALEX_RULES_PROMPT = `
+═══════════════════════════════════════════════════════════════════════════════
+     REGRAS DO TREINADOR RESPONSÁVEL (ALEX GRIEBELER) — PREVALECEM SOBRE TUDO
+═══════════════════════════════════════════════════════════════════════════════
+Se qualquer regra mais abaixo contradisser esta seção, vale ESTA seção.
+O plano passa por uma conferência automática que REPROVA o que violar os pontos abaixo.
+
+1. OBJETIVO HIPERTROFIA (ganho de massa) — volume semanal por grupo:
+   - Peito, costas, quadríceps, posteriores e core: MÍNIMO 10 séries por semana em exercícios em que o grupo é o PRINCIPAL. Máximo 20.
+   - Glúteo: mínimo 10, e CONTA crédito: cada série de búlgaro, leg press unilateral ou stiff conta 1 para glúteo.
+   - Ombros, bíceps e tríceps: mínimo 6, contando crédito: supino e flexão contam 1 para tríceps e 1 para ombro; remada e puxada contam 1 para bíceps.
+   - Cintura escapular: pelo menos 6 séries de REMADA na semana (a remada dá o crédito) ou 6 séries diretas.
+   - Panturrilha: mínimo 6 séries diretas.
+   - Não precisa de série isolada para fechar o que o crédito já fecha. Use o espaço que sobra nos grupos grandes.
+   - Repetições: faixas 6–8, 8–12 ou 12–15. NUNCA acima de 15 (exceto core e panturrilha).
+2. PUXAR ACIMA DE EMPURRAR: séries de costas = 1,2 a 1,4 × as séries de peito (ex.: peito 10 → costas 12 a 14). Se o peito for prioridade da aluna, costas pelo menos igual ao peito.
+3. SÉRIES POR SESSÃO: o máximo do tempo dela (informado no prompt) é LIMITE DURO, contando core. Acima disso o plano é reprovado.
+4. CATÁLOGO: use SOMENTE nomes EXATOS da lista de exercícios enviada. Nome fora da lista reprova o plano.
+5. INTENSIDADE ("intensity") de cada exercício = a da SEMANA 1: "2-3 RR". NUNCA prescrever falha, drop set, rest-pause nem método até a falha.
+   ÚNICA EXCEÇÃO: aluna INTERMEDIÁRIA ou AVANÇADA em sessão de 30 MIN pode ter DROP SET ou MYO-REPS (até a falha) SÓ NA ÚLTIMA SÉRIE de exercício em MÁQUINA ou CABO (equipamento do catálogo). Escreva em "notes" EXATAMENTE começando com "Última série:" (ex.: "Última série: drop set"). Sem a palavra "Última série", o plano é reprovado. Nunca em peso livre, nunca rest-pause, nunca para iniciante.
+6. PROGRESSÃO: 8 semanas = 2 ciclos de 4 semanas (calibragem, consolidação, intensificação, choque controlado). NÃO existe semana de deload nem "pico perto da falha". O campo progressionPlan será preenchido pelo sistema; você pode deixá-lo com textos curtos.
+7. INICIANTE: no primeiro ciclo, 8–12 repetições, exercício estável (máquina, cabo, halter apoiado), sem salto.
+8. BASE EM PESO LIVRE, máquina como complemento — salvo se a aluna preferir máquinas.
+9. SESSÃO DE 30 MIN (modelo Time Efficient da Fabrik) — hipertrofia É possível; a frequência fecha o volume:
+   - Aluna treinada: pode usar drop set ou myo-reps na última série de máquina/cabo (regra 5) para ganhar volume efetivo no pouco tempo.
+   - Aquecimento curto (4–5 min). Parte principal em PARES A1/A2 (superset agonista–antagonista, ex.: empurrar + puxar, joelho + quadril), descanso 60–90 s no par principal e 45–60 s nos auxiliares.
+   - Cada sessão com pelo menos 3 padrões (agachar, dobrar o quadril, empurrar, puxar, afundo, carregar); a semana cobre os 6.
+   - Priorize os grupos grandes e os exercícios que dão crédito (supino/flexão, remada/puxada, búlgaro, stiff) para fechar ombro, braço, glúteo e cintura escapular sem série isolada.
+   - Com 30 min, o mínimo de 10 séries por grupo grande fecha a partir de 5 dias por semana (4 dias chega perto). Com menos dias, monte o maior volume que cabe no limite de séries, distribuído na semana; o treinador revisa.
+`;
