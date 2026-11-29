@@ -3922,7 +3922,7 @@ serve(async (req) => {
         // Sessão acima do tempo é o erro mais grave: o conserto vale sempre que ele some.
         const fresh = recheck.blocking.filter((b) => !alexCheck.blocking.some((o) => o.split(":")[0] === b.split(":")[0])).length;
         const better = recheck.blocking.length < alexCheck.blocking.length && fresh === 0;
-        const fixesOverMax = overMax(recheck.blocking) < overMax(alexCheck.blocking);
+        const fixesOverMax = overMax(recheck.blocking) < overMax(alexCheck.blocking) && fresh === 0;
         if (repaired.changes.length > 0 && (better || fixesOverMax)) {
           workoutPlan = repaired.plan;
           alexCheck = recheck;
