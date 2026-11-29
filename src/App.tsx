@@ -11,7 +11,6 @@ import { AdminRoute } from "@/components/AdminRoute";
 import { ParQGate } from "@/components/ParQGate";
 import { BottomNav } from "@/components/BottomNav";
 import { Loader2 } from 'lucide-react';
-import { motion, AnimatePresence } from 'framer-motion';
 import { useScrollToTop } from '@/hooks/useScrollToTop';
 // Lazy load pages for better performance
 const Index = lazy(() => import('./pages/Index'));
@@ -54,20 +53,16 @@ const PageLoader = () => (
   </div>
 );
 
-// Page transition wrapper - Apple-style spring physics
+// Page transition wrapper.
+// A animação é CSS (keyframe "fade-in"): termina sempre visível. A versão com framer-motion
+// ficava presa em opacity 0 quando a página lazy suspendia logo após montar (tela preta).
 function PageTransition({ children }: { children: React.ReactNode }) {
   const location = useLocation();
-  
+
   return (
-    <motion.div
-      key={location.pathname}
-      initial={{ opacity: 0, y: 8 }}
-      animate={{ opacity: 1, y: 0 }}
-      transition={{ type: 'spring', stiffness: 300, damping: 30 }}
-      className="min-h-screen"
-    >
+    <div key={location.pathname} className="min-h-screen animate-fade-in">
       {children}
-    </motion.div>
+    </div>
   );
 }
 
