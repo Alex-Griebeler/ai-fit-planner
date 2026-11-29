@@ -3769,10 +3769,14 @@ serve(async (req) => {
         const userPriorities = enrichedValidatedData.bodyAreas || [];
         const workoutsWithReorderedExercises = reorderedWorkouts.map((workout: any) => {
           if (workout.exercises && Array.isArray(workout.exercises)) {
-            return {
-              ...workout,
-              exercises: reorderExercisesWithinWorkout(workout.exercises, userPriorities),
-            };
+            const exercises = reorderExercisesWithinWorkout(workout.exercises, userPriorities);
+            // Sessão de 30 min: o aquecimento é 1 série leve do exercício que abre a sessão,
+            // já na ordem final (regra do Alex).
+            const firstName = exercises[0]?.name;
+            const warmup = enrichedValidatedData.sessionDuration === "30min" && firstName && workout.warmup
+              ? { ...workout.warmup, exercises: [`1 série leve de ${firstName}`] }
+              : workout.warmup;
+            return { ...workout, exercises, warmup };
           }
           return workout;
         });
