@@ -379,6 +379,24 @@ export function checkAlexRules(plan: any, ctx: AlexCheckContext): AlexCheckResul
     }
   }
 
+  // 13. Dia com dois ou mais exercícios de posteriores: um deles é flexora (mesa ou cadeira), nunca dois stiffs (Alex, 29/11).
+  const hasCurlInCatalog = [...ctx.catalogNames].some((n) => stripAccents(n).includes("flexora"));
+  if (hasCurlInCatalog) {
+    const noCurl: string[] = [];
+    for (const w of plan?.workouts ?? []) {
+      const hams = (w?.exercises ?? []).filter((ex: { name?: string; muscleGroup?: string; sets?: number }) => {
+        const key = String(ex?.name ?? "").toLowerCase().trim();
+        return (Number(ex?.sets) || 0) > 0 && normalizeMuscle(ctx.catalogGroups?.get(key) ?? ex?.muscleGroup) === "hamstrings";
+      });
+      if (hams.length >= 2 && !hams.some((ex: { name?: string }) => stripAccents(String(ex?.name ?? "")).includes("flexora"))) {
+        noCurl.push(String(w?.name));
+      }
+    }
+    if (noCurl.length > 0) {
+      blocking.push(`Dia com dois exercícios de posteriores precisa de uma flexora (mesa ou cadeira flexora) no lugar de um dos stiffs: ${[...new Set(noCurl)].slice(0, 6).join("; ")}. Para o glúteo continuar em 10, use stiff + agachamento búlgaro (ou série direta de glúteo).`);
+    }
+  }
+
   if (volume.unknownGroups.length > 0) {
     notes.push(`Grupos musculares não reconhecidos na contagem: ${[...new Set(volume.unknownGroups)].join(", ")}.`);
   }
@@ -456,6 +474,7 @@ O plano passa por uma conferência automática que REPROVA o que violar os ponto
 8. BASE EM PESO LIVRE, máquina como complemento — salvo se a aluna preferir máquinas.
 10. NO MÁXIMO 4 SÉRIES POR EXERCÍCIO em uma sessão. Para fechar o volume de um grupo, use dois exercícios (ex.: stiff + flexora; agachamento + búlgaro), nunca 5 séries do mesmo.
 11. ROTINAS DIFERENTES (intermediária e avançada): em qualquer frequência semanal, os dias do mesmo tipo NÃO precisam repetir os exercícios. Monte uma rotina por dia (ex. com 4 dias: Superiores A, Inferiores A, Superiores B, Inferiores B) com os mesmos grupos e padrões; prefira variar o exercício pela mesma família, ângulo ou implemento, mas um exercício pode se repetir quando for a melhor opção do catálogo. Isto prevalece sobre qualquer trecho de "rotina fixa" ou "exercícios idênticos" mais abaixo.
+13. POSTERIORES: no dia em que houver dois exercícios de posteriores, um deles é FLEXORA (mesa flexora ou cadeira flexora); o outro costuma ser dobrar o quadril (stiff), salvo restrição de saúde da aluna. NUNCA dois stiffs na mesma sessão. Como a flexora não conta para glúteo, feche o glúteo com o que houver no catálogo: stiff + agachamento búlgaro ou leg press unilateral (intermediária/avançada), ou série direta de glúteo em máquina (iniciante, ou quando não houver búlgaro).
 12. "notes" e "warnings" SÃO LIDOS PELA ALUNA: escreva só orientação de execução e segurança, em linguagem simples. NUNCA escreva "crédito", "volume indireto", contagem de séries por grupo nem justificativa de prescrição.
 9. SESSÃO DE 30 MIN (modelo Time Efficient da Fabrik) — hipertrofia É possível; a frequência fecha o volume:
    - Aluna treinada: pode usar drop set ou myo-reps na última série de máquina/cabo (regra 5) para ganhar volume efetivo no pouco tempo.

@@ -260,3 +260,20 @@ Deno.test("iniciante 4 × 15: glúteo com stiff + máquina, core cede para 8", (
   assertEquals(r.blocking.length, 0, r.blocking.join("\n"));
   assertEquals(r.volume.credited.glutes, 10);
 });
+
+Deno.test("dia com dois exercícios de posteriores exige flexora; um só não exige", () => {
+  const ctx = { ...ctx4x30, maxSetsPerSession: 15, catalogNames: new Set([...ctx4x30.catalogNames, "stiff com halter"]) };
+  const plan = fourDayPlan({ quadSecond: "Agachamento búlgaro", warmup: "3 min", core: [3, 2] });
+  // deno-lint-ignore no-explicit-any
+  (plan.workouts[1].exercises as any[])[3].name = "Stiff com halter"; // dois stiffs no Inferiores
+  const r = checkAlexRules(plan, ctx);
+  assert(r.blocking.some((b) => b.includes("precisa de uma flexora")), r.blocking.join("\n"));
+  // um único exercício de posteriores no dia não dispara a regra
+  const single = fourDayPlan({ quadSecond: "Agachamento búlgaro", warmup: "3 min", core: [3, 2] });
+  // deno-lint-ignore no-explicit-any
+  for (const w of single.workouts as any[]) w.exercises = w.exercises.filter((e: { name: string }) => e.name !== "Mesa flexora");
+  assert(!checkAlexRules(single, ctx).blocking.some((b) => b.includes("flexora")));
+  // catálogo sem flexora (ex.: aluna sem máquinas): não exige
+  const noMachine = { ...ctx, catalogNames: new Set([...ctx.catalogNames].filter((n) => !n.includes("flexora"))) };
+  assert(!checkAlexRules(plan, noMachine).blocking.some((b) => b.includes("precisa de uma flexora")));
+});
