@@ -720,11 +720,7 @@ export type Database = {
           plan_name: string
           rated_at: string | null
           rating_notes: string | null
-          review_status: string
-          reviewed_at: string | null
-          reviewed_by: string | null
           session_duration: string
-          trainer_note: string | null
           user_id: string
           user_rating: number | null
           weekly_frequency: number
@@ -740,11 +736,7 @@ export type Database = {
           plan_name: string
           rated_at?: string | null
           rating_notes?: string | null
-          review_status?: string
-          reviewed_at?: string | null
-          reviewed_by?: string | null
           session_duration: string
-          trainer_note?: string | null
           user_id: string
           user_rating?: number | null
           weekly_frequency: number
@@ -760,11 +752,7 @@ export type Database = {
           plan_name?: string
           rated_at?: string | null
           rating_notes?: string | null
-          review_status?: string
-          reviewed_at?: string | null
-          reviewed_by?: string | null
           session_duration?: string
-          trainer_note?: string | null
           user_id?: string
           user_rating?: number | null
           weekly_frequency?: number
@@ -859,18 +847,6 @@ export type Database = {
           _user_id: string
         }
         Returns: boolean
-      }
-      admin_approve_plan: {
-        Args: {
-          p_plan_data?: Json
-          p_plan_id: string
-          p_trainer_note?: string
-        }
-        Returns: Json
-      }
-      admin_plans_for_review: {
-        Args: { p_include_reviewed?: boolean }
-        Returns: Json
       }
       replace_active_plan: {
         Args: {
