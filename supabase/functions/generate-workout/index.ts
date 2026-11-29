@@ -2365,7 +2365,7 @@ function getInjuryAdaptationRules(area: string): string {
 //                          SYSTEM PROMPT (ATUALIZADO)
 // ═══════════════════════════════════════════════════════════════════════════════
 
-const ALEX_DEFAULT_MODEL = "google/gemini-2.5-flash";
+const ALEX_DEFAULT_MODEL = "openai/gpt-6.1-terra";
 const ALEX_DEFAULT_REASONING: string | null = null;
 const ALEX_TEST_USER_IDS = new Set(["5da0b99b-1118-4179-8d4d-12df3ae1b1c3"]);
 const ALEX_TEST_MODELS = new Set([
