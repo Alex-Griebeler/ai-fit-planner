@@ -3905,7 +3905,9 @@ serve(async (req) => {
         // Conserto no código (aritmética de séries e trocas simples), sem nova geração.
         const repaired = repairAlexPlan(workoutPlan, alexCtx);
         const recheck = checkAlexRules(repaired.plan, alexCtx);
-        if (repaired.changes.length > 0 && recheck.blocking.length <= alexCheck.blocking.length) {
+        const overMax = (list: string[]) => list.filter((b) => b.includes("o máximo para o tempo dela")).length;
+        // Sessão acima do tempo é o erro mais grave: o conserto vale sempre que ele some.
+        if (repaired.changes.length > 0 && (recheck.blocking.length <= alexCheck.blocking.length || overMax(recheck.blocking) < overMax(alexCheck.blocking))) {
           workoutPlan = repaired.plan;
           alexCheck = recheck;
           alexRepairs = repaired.changes;

@@ -86,9 +86,12 @@ export function ActivePlanCard({ plan, isLoading }: ActivePlanCardProps) {
   const planData = plan.plan_data as PlanData & { goal?: string };
   const allWorkouts = planData?.workouts ?? [];
   
-  // Deduplicate workouts by name (e.g., "Superiores" repeated twice = 1 unique)
+  // Identity is the day (or the index when there is no day), never the name:
+  // different days can share the same name and must all be listed.
+  const workoutIdentity = (workout: PlanDataWorkout, index: number) =>
+    workout.day ? `day:${workout.day}` : `index:${index}`;
   const uniqueWorkouts = allWorkouts.filter((workout, index, self) =>
-    index === self.findIndex(w => w.name === workout.name)
+    index === self.findIndex((w, i) => workoutIdentity(w, i) === workoutIdentity(workout, index))
   );
 
   // Map goal to Portuguese label
@@ -157,7 +160,7 @@ export function ActivePlanCard({ plan, isLoading }: ActivePlanCardProps) {
                 
                 return (
                   <button 
-                    key={index}
+                    key={workoutIdentity(workout, index)}
                     onClick={() => navigate(`/workout?day=${encodeURIComponent(workout.day)}`, {
                       state: { startWorkout: true }
                     })}

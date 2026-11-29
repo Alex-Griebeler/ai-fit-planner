@@ -37,6 +37,8 @@ export default function WorkoutExecution() {
   const sessionInitializedRef = useRef(false);
   const lastSessionKeyRef = useRef<string | null>(null);
   const loadSaveTimersRef = useRef<Record<string, ReturnType<typeof setTimeout>>>({});
+  const pendingLoadsRef = useRef<Record<string, { day: string; value: string }>>({});
+  const lastSaveErrorToastRef = useRef(0);
 
   const { activePlan, isLoading } = useWorkoutPlans();
   const { loads, saveLoad } = useExerciseLoads(activePlan?.id || null);
@@ -65,7 +67,9 @@ export default function WorkoutExecution() {
     const planData = activePlan.plan_data as unknown;
     if (!isWorkoutPlanData(planData)) return null;
     
-    return planData.workouts.find((w: WorkoutDay) => w.day === dayParam) || planData.workouts[0];
+    // Sem parâmetro: primeiro treino. Com parâmetro que não existe no plano: não encontrado.
+    if (!dayParam) return planData.workouts[0] ?? null;
+    return planData.workouts.find((w: WorkoutDay) => w.day === dayParam) ?? null;
   }, [activePlan, dayParam]);
 
   const sessionKey = useMemo(() => {
@@ -191,12 +195,37 @@ export default function WorkoutExecution() {
     }
   }, [executionSession, workout]);
 
-  // Cleanup debounce timers on unmount
+  // Keep latest saveLoad reachable from the unmount cleanup
+  const saveLoadRef = useRef(saveLoad);
+  saveLoadRef.current = saveLoad;
+
+  // Save right away every load still waiting for the debounce
+  const flushPendingLoads = useCallback(async () => {
+    Object.values(loadSaveTimersRef.current).forEach(clearTimeout);
+    loadSaveTimersRef.current = {};
+    const pending = pendingLoadsRef.current;
+    pendingLoadsRef.current = {};
+    await Promise.all(
+      Object.entries(pending).map(([exerciseName, { day, value }]) =>
+        saveLoadRef.current(day, exerciseName, value)
+      )
+    );
+  }, []);
+
+  // Flush pending load saves on unmount (instead of dropping them)
   useEffect(() => {
-    const timers = loadSaveTimersRef.current;
     return () => {
-      Object.values(timers).forEach(clearTimeout);
+      void flushPendingLoads();
     };
+  }, [flushPendingLoads]);
+
+  // Warn (at most once every 10s) when set progress fails to save
+  const notifySetSaveError = useCallback((error: unknown) => {
+    console.error(error);
+    const now = Date.now();
+    if (now - lastSaveErrorToastRef.current < 10000) return;
+    lastSaveErrorToastRef.current = now;
+    toast.error('Não consegui salvar esta série. Confira a internet.');
   }, []);
 
   // Parse rest time from string like "60s" or "2min"
@@ -304,10 +333,10 @@ export default function WorkoutExecution() {
         updateSession(executionSession.id, {
           completedSets: totalCompleted,
           exercisesData,
-        }).catch(console.error);
+        }).catch(notifySetSaveError);
       }
     }
-  }, [workout, completedSets, executionSession, localLoads, updateSession]);
+  }, [workout, completedSets, executionSession, localLoads, updateSession, notifySetSaveError]);
 
   // Handle set undo
   const handleSetUndo = useCallback((exerciseIndex: number, _setNumber: number) => {
@@ -330,9 +359,9 @@ export default function WorkoutExecution() {
       updateSession(executionSession.id, {
         completedSets: totalCompleted,
         exercisesData,
-      }).catch(console.error);
+      }).catch(notifySetSaveError);
     }
-  }, [workout, completedSets, executionSession, localLoads, updateSession]);
+  }, [workout, completedSets, executionSession, localLoads, updateSession, notifySetSaveError]);
 
   // Handle manual timer start
   const handleStartTimer = useCallback((exerciseIndex: number) => {
@@ -351,13 +380,17 @@ export default function WorkoutExecution() {
     // Clear previous timer for this exercise
     if (loadSaveTimersRef.current[exerciseName]) {
       clearTimeout(loadSaveTimersRef.current[exerciseName]);
+      delete loadSaveTimersRef.current[exerciseName];
     }
+    delete pendingLoadsRef.current[exerciseName];
 
     // Debounce save: persist after 800ms of no typing
     if (value && workout) {
+      pendingLoadsRef.current[exerciseName] = { day: workout.day, value };
       loadSaveTimersRef.current[exerciseName] = setTimeout(() => {
         saveLoad(workout.day, exerciseName, value);
         delete loadSaveTimersRef.current[exerciseName];
+        delete pendingLoadsRef.current[exerciseName];
       }, 800);
     }
   }, [workout, saveLoad]);
@@ -376,6 +409,7 @@ export default function WorkoutExecution() {
 
   // Handle workout completion
   const handleFinishWorkout = useCallback(async () => {
+    await flushPendingLoads();
     if (executionSession) {
       try {
         await completeSession(executionSession.id);
@@ -394,12 +428,12 @@ export default function WorkoutExecution() {
         });
       } catch (error) {
         console.error('Error completing session:', error);
-        navigate('/dashboard');
+        toast.error('Não consegui concluir o treino. Confira a internet e tente de novo.');
       }
     } else {
       navigate('/dashboard');
     }
-  }, [executionSession, completeSession, workoutStartTime, navigate, progressStats, workout]);
+  }, [executionSession, completeSession, workoutStartTime, navigate, progressStats, workout, flushPendingLoads]);
 
   // Navigate between exercises
   const goToNextExercise = useCallback(() => {

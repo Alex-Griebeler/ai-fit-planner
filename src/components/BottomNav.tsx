@@ -18,7 +18,7 @@ export function BottomNav() {
   const isMobile = useIsMobile();
 
   // Ocultar em desktop ou rotas de fluxo linear
-  const hiddenRoutes = ['/', '/login', '/reset-password', '/onboarding', '/pricing'];
+  const hiddenRoutes = ['/', '/login', '/reset-password', '/onboarding', '/pricing', '/workout-complete', '/par-q', '/admin'];
   const isWorkoutFlow = location.pathname === '/workout';
   const shouldHide = !isMobile || hiddenRoutes.includes(location.pathname) || isWorkoutFlow;
   

@@ -420,3 +420,17 @@ Deno.test("conserto: iniciante 3×45 real (só flexora, sem glúteo, peito 9, co
   assertEquals(after.blocking.length, 0, after.blocking.join("\n") + "\n--\n" + fixed.changes.join("\n"));
   assert(!JSON.stringify(fixed.plan).toLowerCase().includes("búlgaro"));
 });
+
+Deno.test("conserto: iniciante 3×45 real do gpt-6.1 (flexora + abdutora 9, tudo 1 abaixo) fecha tudo", () => {
+  const groups: [string, string][] = [
+    ["remada aberta", "Cintura Escapular"], ["supino máquina", "Peitoral"], ["leg press sentado", "Quadríceps"],
+    ["cadeira flexora simultânea", "Posteriores de Coxa"], ["stiff com halter", "Posteriores de Coxa"], ["cadeira abdutora", "Glúteos"],
+    ["panturrilha", "Gastrocnêmios"], ["abdominal", "Core"], ["puxada", "Grande Dorsal"],
+  ];
+  const ctx = { ...repairCtx, experienceLevel: "beginner", sessionDuration: "45min", trainingDaysCount: 3, maxSetsPerSession: 20,
+    catalogNames: new Set(groups.map((g) => g[0])), catalogGroups: new Map(groups), catalogOriginalNames: new Map(groups.map((g) => [g[0], g[0]] as [string, string])) };
+  const day = (row: number, chest: number) => ({ name: "Full Body", exercises: [ex("Remada aberta", "Costas", row), ex("Supino máquina", "Peito", chest), ex("Leg press sentado", "Quadríceps", 3), ex("Cadeira flexora simultânea", "Posterior", 3), ex("Cadeira abdutora", "Glúteos", 3), ex("Panturrilha", "Panturrilhas", 2, "12-15"), ex("Abdominal", "Core", 2, "12-15")] });
+  const fixed = repairAlexPlan({ workouts: [day(3, 4), day(4, 3), day(4, 3)] }, ctx);
+  const after = checkAlexRules(fixed.plan, ctx);
+  assertEquals(after.blocking.length, 0, after.blocking.join("\n") + "\n--\n" + fixed.changes.join("\n"));
+});

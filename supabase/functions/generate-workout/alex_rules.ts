@@ -610,6 +610,29 @@ export function repairAlexPlan(inputPlan: any, ctx: AlexCheckContext): AlexRepai
     }
   }
 
+  /** Dia com posteriores e sem stiff: um exercício de posteriores vira stiff (dá crédito para o glúteo). */
+  const convertToStiff = (why: string): boolean => {
+    const stiff = catalogEntries.filter((c) => c.group === "hamstrings" && c.plain.includes("stiff") && !/unilat/.test(c.plain))
+      .sort((a, b) => Number(b.plain.includes("halter")) - Number(a.plain.includes("halter")))[0];
+    if (!stiff) return false;
+    for (const w of workouts) {
+      // deno-lint-ignore no-explicit-any
+      const hams: any[] = (w?.exercises ?? []).filter((ex: any) => groupOf(ex) === "hamstrings" && setsOf(ex) > 0);
+      if (hams.length === 0 || hams.some((ex) => stripAccents(String(ex?.name)).includes("stiff"))) continue;
+      const target = hams.find((ex) => !stripAccents(String(ex?.name)).includes("flexora")) ?? hams[0];
+      changes.push(`${w.name}: ${target.name} → ${stiff.name} (${why})`);
+      target.name = stiff.name;
+      if (stiff.groupLabel) target.muscleGroup = stiff.groupLabel;
+      if (stiff.equipment) target.equipment = stiff.equipment;
+      target.isCompound = true;
+      target.notes = "Joelhos levemente flexionados, coluna reta; leve o quadril para trás e suba contraindo o glúteo.";
+      target.alternatives = [];
+      return true;
+    }
+    return false;
+  };
+
+  const runMinimums = () => {
   // D. Mínimos diretos e puxar × empurrar.
   const stuck = new Set<MuscleKey>();
   for (let guard = 0; guard < 120; guard++) {
@@ -707,7 +730,7 @@ export function repairAlexPlan(inputPlan: any, ctx: AlexCheckContext): AlexRepai
             sets++;
           }
         }
-        if (sets < 1) continue;
+        if (sets < 2) continue; // exercício novo com 1 série só não entra
         const entry = catalogEntries.find((c) => c.lower === chosen)!;
         const model = same[same.length - 1];
         const position = exs.indexOf(model) + 1;
@@ -738,9 +761,37 @@ export function repairAlexPlan(inputPlan: any, ctx: AlexCheckContext): AlexRepai
         done = true;
       }
     }
+    // sem doador: se há série direta de glúteo, um stiff a mais dá crédito e libera essas séries
+    if (!done && v.direct.glutes > 0) done = convertToStiff("libera série de glúteo");
+    // último recurso: sai um exercício curto (até 2 séries) de um grupo que continua acima do mínimo sem ele
+    if (!done) {
+      const now = count();
+      outer: for (const w of workouts) {
+        // deno-lint-ignore no-explicit-any
+        const exs: any[] = w?.exercises ?? [];
+        // só vale se a sessão tem quem receber as séries
+        // deno-lint-ignore no-explicit-any
+        if (!exs.some((ex: any) => groupOf(ex) === lacking && setsOf(ex) > 0 && setsOf(ex) < ALEX_MAX_SETS_PER_EXERCISE)) continue;
+        for (const ex of exs) {
+          const g = groupOf(ex);
+          const n = setsOf(ex);
+          if (!g || g === lacking || n < 1 || n > 2) continue;
+          if (surplus(g, now) < n) continue;
+          if (creditsFor(String(ex?.name ?? ""), g).some((c) => surplus(c, now) < n)) continue;
+          exs.splice(exs.indexOf(ex), 1);
+          exs.forEach((e, i) => { e.order = i + 1; });
+          changes.push(`${w.name}: sai ${ex.name} (${n} série(s)); o grupo segue acima do mínimo`);
+          done = true;
+          break outer;
+        }
+      }
+    }
     if (!done) stuck.add(lacking);
   }
 
+  };
+
+  const runGlutes = () => {
   // E. Glúteo abaixo de 10 com crédito.
   if (coreMin !== null) {
     const bulgarian = catalogEntries.find((c) => c.group === "quadriceps" && c.plain.includes("bulgaro"));
@@ -791,28 +842,7 @@ export function repairAlexPlan(inputPlan: any, ctx: AlexCheckContext): AlexRepai
           }
         }
       }
-      if (!done) {
-        // dia com posteriores e sem stiff: um exercício de posteriores vira stiff (dá crédito para o glúteo)
-        const stiff = catalogEntries.filter((c) => c.group === "hamstrings" && c.plain.includes("stiff") && !/unilat/.test(c.plain))
-          .sort((a, b) => Number(b.plain.includes("halter")) - Number(a.plain.includes("halter")))[0];
-        if (stiff) {
-          for (const w of workouts) {
-            // deno-lint-ignore no-explicit-any
-            const hams: any[] = (w?.exercises ?? []).filter((ex: any) => groupOf(ex) === "hamstrings" && setsOf(ex) > 0);
-            if (hams.length === 0 || hams.some((ex) => stripAccents(String(ex?.name)).includes("stiff"))) continue;
-            const target = hams.find((ex) => !stripAccents(String(ex?.name)).includes("flexora")) ?? hams[0];
-            changes.push(`${w.name}: ${target.name} → ${stiff.name} (glúteo)`);
-            target.name = stiff.name;
-            if (stiff.groupLabel) target.muscleGroup = stiff.groupLabel;
-            if (stiff.equipment) target.equipment = stiff.equipment;
-            target.isCompound = true;
-            target.notes = "Joelhos levemente flexionados, coluna reta; leve o quadril para trás e suba contraindo o glúteo.";
-            target.alternatives = [];
-            done = true;
-            break;
-          }
-        }
-      }
+      if (!done) done = convertToStiff("glúteo");
       if (!done) {
         // nenhum exercício direto de glúteo no plano: entra um do catálogo (máquina primeiro)
         const v = count();
@@ -856,6 +886,13 @@ export function repairAlexPlan(inputPlan: any, ctx: AlexCheckContext): AlexRepai
       if (!done) break;
     }
   }
+
+  };
+
+  // Os mínimos primeiro; o glúteo pode liberar espaço (flexora → stiff dá crédito), então os mínimos rodam de novo.
+  runMinimums();
+  runGlutes();
+  runMinimums();
 
   return { plan, changes };
 }

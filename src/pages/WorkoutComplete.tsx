@@ -11,6 +11,7 @@ import { useAchievements } from '@/hooks/useAchievements';
 import { useWorkoutSessions } from '@/hooks/useWorkoutSessions';
 import { supabase } from '@/integrations/supabase/client';
 import { useAuth } from '@/hooks/useAuth';
+import { toast } from 'sonner';
 import type { AchievementDefinition, AchievementStats } from '@/lib/achievements';
 
 interface SessionData {
@@ -140,7 +141,8 @@ export default function WorkoutComplete() {
       navigate('/dashboard');
     } catch (error) {
       console.error('Error saving session data:', error);
-      navigate('/dashboard');
+      toast.error('Não consegui salvar seu esforço e suas notas. Confira a internet e tente de novo.');
+      setIsSaving(false);
     }
   };
 
