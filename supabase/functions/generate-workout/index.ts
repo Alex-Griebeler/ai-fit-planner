@@ -458,30 +458,15 @@ const SPLIT_RULES_BY_PATTERN: Record<string, Record<string, SplitRule>> = {
       isFixedRoutine: true
     }
   },
-  // 4 dias/semana - Superiores/Inferiores FIXO (A-B-A-B com A=A e B=B)
-  "4": {
-    alternating: {
-      split: "Superiores/Inferiores 2x",
-      description: "Superiores e Inferiores fixos, cada um repetido 2x na semana - exercícios IDÊNTICOS",
-      dayStructure: ["Superiores", "Inferiores", "Superiores", "Inferiores"],
-      specialInstruction: "ROTINA FIXA: Superiores 1 = Superiores 2 (exercícios idênticos). Inferiores 1 = Inferiores 2 (exercícios idênticos). Progressão via carga.",
-      isFixedRoutine: true
-    },
-    consecutive: {
-      split: "Superiores/Inferiores 2x",
-      description: "Superiores e Inferiores fixos, alternando para evitar sobreposição",
-      dayStructure: ["Superiores", "Inferiores", "Superiores", "Inferiores"],
-      specialInstruction: "ROTINA FIXA: Superiores 1 = Superiores 2 (exercícios idênticos). Inferiores 1 = Inferiores 2 (exercícios idênticos). Progressão via carga.",
-      isFixedRoutine: true
-    },
-    mixed: {
-      split: "Superiores/Inferiores 2x",
-      description: "Superiores e Inferiores fixos, adaptado ao padrão misto",
-      dayStructure: ["Superiores", "Inferiores", "Superiores", "Inferiores"],
-      specialInstruction: "ROTINA FIXA: Superiores 1 = Superiores 2 (exercícios idênticos). Inferiores 1 = Inferiores 2 (exercícios idênticos). Progressão via carga.",
-      isFixedRoutine: true
-    }
-  },
+  // 4 dias/semana - Superiores/Inferiores com ROTINAS DIFERENTES (decisão do Alex, 29/11):
+  // os dois dias do mesmo tipo não precisam repetir os exercícios; até 4 rotinas na semana.
+  "4": Object.fromEntries(["alternating", "consecutive", "mixed"].map((pattern) => [pattern, {
+    split: "Superiores/Inferiores A e B",
+    description: "Dois treinos de superiores e dois de inferiores, com exercícios diferentes entre A e B",
+    dayStructure: ["Superiores A", "Inferiores A", "Superiores B", "Inferiores B"],
+    specialInstruction: "ROTINAS DIFERENTES: Superiores A ≠ Superiores B e Inferiores A ≠ Inferiores B. Mesmos grupos e padrões de movimento, exercícios diferentes (outro exercício da mesma família, outro ângulo ou outro implemento). O volume semanal de cada grupo é a soma dos quatro dias. Nomes dos treinos: exatamente \"Superiores A\", \"Inferiores A\", \"Superiores B\", \"Inferiores B\".",
+    isFixedRoutine: false,
+  }])) as Record<string, SplitRule>,
   // 5 dias/semana - Híbrido com CONSISTÊNCIA CRUZADA entre Superiores e Empurrar/Puxar
   "5": {
     alternating: {
@@ -2202,6 +2187,8 @@ function validateWorkoutPlan(
   // Check consistency within each group
   for (const [label, workouts] of workoutsByLabel.entries()) {
     if (workouts.length <= 1) continue; // Only one workout with this label, no consistency check needed
+    // Split de 4 dias tem rotinas A e B diferentes (decisão do Alex, 29/11): não exige dias idênticos.
+    if ((plan.workouts || []).length === 4) continue;
     
     const referenceWorkout = workouts[0];
     const referenceExercises = (referenceWorkout.exercises || []).map((ex: any) => ex.name?.toLowerCase().trim());
@@ -3212,11 +3199,13 @@ Este sistema foi projetado para ACADEMIAS LOW-COST onde:
 - Dia 2 (Full Body): Supino, Remada, Agachamento, Desenvolvimento, Rosca, Tríceps ← IDÊNTICO
 - Dia 3 (Full Body): Supino, Remada, Agachamento, Desenvolvimento, Rosca, Tríceps ← IDÊNTICO
 
-**4x Superiores/Inferiores Fixo:**
-- Dia 1 (Superiores): Supino, Remada, Desenvolvimento, Rosca, Tríceps
-- Dia 2 (Inferiores): Agachamento, Leg Press, Stiff, Panturrilha
-- Dia 3 (Superiores): Supino, Remada, Desenvolvimento, Rosca, Tríceps ← IDÊNTICO ao Dia 1
-- Dia 4 (Inferiores): Agachamento, Leg Press, Stiff, Panturrilha ← IDÊNTICO ao Dia 2
+**4x Superiores/Inferiores — EXCEÇÃO: ROTINAS DIFERENTES (A e B):**
+- Com 4 dias a rotina NÃO é fixa: "Superiores A" ≠ "Superiores B" e "Inferiores A" ≠ "Inferiores B".
+- Dia 1 (Superiores A): Supino reto, Puxada, Remada sentada, Supino inclinado, Core
+- Dia 2 (Inferiores A): Agachamento, Stiff, Agachamento búlgaro, Mesa flexora, Panturrilha, Core
+- Dia 3 (Superiores B): outra remada, outro supino (máquina ou halter), outra puxada (outra pegada), Core ← exercícios DIFERENTES do Dia 1
+- Dia 4 (Inferiores B): Leg press, Stiff com halter, outro unilateral, Cadeira flexora, Panturrilha, Core ← exercícios DIFERENTES do Dia 2
+- As regras "IDÊNTICO" e as PROIBIÇÕES desta seção NÃO valem para 4 dias.
 
 **5x Híbrido com CONSISTÊNCIA CRUZADA (REGRA ESPECIAL):**
 - Dia 1 (Superiores): Supino, Supino Inclinado, Remada, Puxada, Desenvolvimento, Rosca, Tríceps
@@ -3277,7 +3266,7 @@ O campo progressionPlan DEVE refletir progressão via CARGA:
 }
 \`\`\`
 
-## ⛔ PROIBIÇÕES:
+## ⛔ PROIBIÇÕES (não valem para o split de 4 dias, que tem rotinas A e B diferentes):
 
 - ❌ NÃO criar variações A/B do mesmo tipo de treino
 - ❌ NÃO alternar exercícios entre dias do mesmo tipo
@@ -3446,17 +3435,15 @@ O campo "name" de cada treino DEVE seguir estas regras EXATAS:
 - Usar: "Empurrar" (NÃO "Push"), "Puxar" (NÃO "Pull"), "Pernas" (NÃO "Legs")
 
 ### REGRA CRÍTICA PARA SUPERIORES/INFERIORES:
-⚠️ NUNCA ADICIONE LETRAS (A, B, C) AOS NOMES "Superiores" E "Inferiores" ⚠️
-- CORRETO: "Superiores", "Inferiores" (SEMPRE assim, sem letras)
-- INCORRETO: "Superiores A", "Superiores B", "Inferiores A", "Inferiores B" ❌❌❌
-- Mesmo que o treino se repita na semana (ex: 4x Upper/Lower), o nome é SEMPRE "Superiores" ou "Inferiores" SEM LETRA
+- Split de 4 dias (rotinas diferentes): use EXATAMENTE "Superiores A", "Inferiores A", "Superiores B", "Inferiores B".
+- Nos outros splits (rotina fixa): "Superiores" e "Inferiores", SEM letra.
 
 ### Exemplos CORRETOS de nomes:
   - "Empurrar A (Força)" ou "Empurrar A"
   - "Puxar B (Hipertrofia)" ou "Puxar B"
   - "Pernas A (Metabólico)" ou "Pernas A"
-  - "Superiores" (NUNCA "Superiores A" ou "Superiores B")
-  - "Inferiores" (NUNCA "Inferiores A" ou "Inferiores B")
+  - "Superiores" e "Inferiores" (sem letra) quando a rotina é fixa
+  - "Superiores A", "Inferiores A", "Superiores B", "Inferiores B" SOMENTE no split de 4 dias (rotinas diferentes)
   - "Full Body" (SEM letra quando é o único tipo de treino na semana)
   - "Full Body A" e "Full Body B" (COM letra apenas quando há variantes A/B alternando)
 
@@ -3464,8 +3451,7 @@ O campo "name" de cada treino DEVE seguir estas regras EXATAS:
   - "Push A", "Pull B", "Legs A" ❌
   - "Upper A", "Lower B" ❌
   - "Superior A", "Inferior B" ❌ (singular não é aceito)
-  - "Superiores A", "Superiores B" ❌❌❌ (PROIBIDO - nunca usar letras)
-  - "Inferiores A", "Inferiores B" ❌❌❌ (PROIBIDO - nunca usar letras)
+  - "Superiores A", "Inferiores B" fora do split de 4 dias ❌
 
 ## OBRIGATÓRIO:
 1. Retorne APENAS o JSON, sem texto adicional

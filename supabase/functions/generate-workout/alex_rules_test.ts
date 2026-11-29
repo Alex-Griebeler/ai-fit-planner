@@ -228,3 +228,23 @@ Deno.test("4 dias × 15 séries: core volta a 10 e o exemplo do prompt fecha tud
   const short = checkAlexRules(fourDayPlan({ quadSecond: "Agachamento búlgaro", warmup: "3 min", core: [3, 1] }), ctx);
   assert(short.blocking.some((b) => b.startsWith("core")), short.blocking.join("\n"));
 });
+
+Deno.test("mais de 4 séries no exercício e conversa interna nas observações barram", () => {
+  const plan = fourDayPlan({ quadSecond: "Agachamento búlgaro", warmup: "3 min", core: [3, 2] });
+  const ctx = { ...ctx4x30, maxSetsPerSession: 16 };
+  // deno-lint-ignore no-explicit-any
+  const lower = plan.workouts[1].exercises as any[];
+  lower[2].sets = 5; // stiff 5 séries
+  lower[2].notes = "Cada série conta 1 crédito para glúteos.";
+  const r = checkAlexRules({ ...plan, warnings: ["O volume indireto já cobre braços."] }, ctx);
+  assert(r.blocking.some((b) => b.startsWith("Máximo de 4 séries")), r.blocking.join("\n"));
+  assert(r.blocking.some((b) => b.includes("lidos pela aluna") && b.includes("warnings") && b.includes("Stiff")), r.blocking.join("\n"));
+});
+
+Deno.test("filtro de conversa interna não pega 'descrédito'", () => {
+  const plan = fourDayPlan({ quadSecond: "Agachamento búlgaro", warmup: "3 min", core: [3, 2] });
+  // deno-lint-ignore no-explicit-any
+  (plan.workouts[0].exercises as any[])[0].notes = "Sem descrédito: execução controlada.";
+  const r = checkAlexRules(plan, { ...ctx4x30, maxSetsPerSession: 15 });
+  assertEquals(r.blocking.length, 0, r.blocking.join("\n"));
+});

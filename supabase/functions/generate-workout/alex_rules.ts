@@ -163,6 +163,10 @@ export const ALEX_MIN_WEEKLY_DIRECT_SETS_HYPERTROPHY = 58;
 export const ALEX_CORE_MIN_FLOOR = 6;
 /** Sessão de 30 min: aquecimento de no máximo 3 min (decisão do Alex, 29/11). */
 export const ALEX_WARMUP_MAX_MINUTES_30 = 3;
+/** Nenhum exercício com mais de 4 séries na sessão: o volume se divide entre exercícios (decisão do Alex, 29/11). */
+export const ALEX_MAX_SETS_PER_EXERCISE = 4;
+/** Conversa interna de prescrição que a aluna não deve ler nas observações nem nos avisos. */
+const INTERNAL_JARGON = /(\bcreditos?\b|volume indireto|trabalho indireto)/;
 
 /** Mínimo de core que cabe na semana; null = os mínimos não cabem (viram aviso). */
 export function coreMinimumFor(weeklyCapacity: number): number | null {
@@ -336,6 +340,27 @@ export function checkAlexRules(plan: any, ctx: AlexCheckContext): AlexCheckResul
     }
   }
 
+  // 2c. Nenhum exercício acima de 4 séries; texto da aluna sem conversa interna ("crédito", "volume indireto").
+  const tooManySets: string[] = [];
+  const jargon: string[] = [];
+  for (const w of plan?.workouts ?? []) {
+    for (const ex of w?.exercises ?? []) {
+      if ((Number(ex?.sets) || 0) > ALEX_MAX_SETS_PER_EXERCISE) tooManySets.push(`${ex?.name} (${ex?.sets} séries em "${w?.name}")`);
+      if (INTERNAL_JARGON.test(stripAccents(String(ex?.notes ?? "")))) jargon.push(String(ex?.name));
+    }
+    const cardioText = [w?.cardio?.notes, w?.cardio?.description].filter(Boolean).map(String).join(" ");
+    if (cardioText && INTERNAL_JARGON.test(stripAccents(cardioText))) jargon.push(`cardio de "${w?.name}"`);
+  }
+  for (const wtext of Array.isArray(plan?.warnings) ? plan.warnings : []) {
+    if (INTERNAL_JARGON.test(stripAccents(String(wtext)))) jargon.push("warnings");
+  }
+  if (tooManySets.length > 0) {
+    blocking.push(`Máximo de ${ALEX_MAX_SETS_PER_EXERCISE} séries por exercício; divida o volume em mais de um exercício do mesmo grupo: ${[...new Set(tooManySets)].slice(0, 6).join("; ")}.`);
+  }
+  if (jargon.length > 0) {
+    blocking.push(`"notes" e "warnings" são lidos pela aluna: só orientação de execução, sem falar em "crédito", "volume indireto" ou contagem de séries (${[...new Set(jargon)].slice(0, 6).join("; ")}).`);
+  }
+
   // 9. Sessão de 30 min: aquecimento de no máximo 3 min.
   if (ctx.sessionDuration === "30min") {
     const short: string[] = [];
@@ -425,6 +450,9 @@ O plano passa por uma conferência automática que REPROVA o que violar os ponto
 6. PROGRESSÃO: 8 semanas = 2 ciclos de 4 semanas (calibragem, consolidação, intensificação, choque controlado). NÃO existe semana de deload nem "pico perto da falha". O campo progressionPlan será preenchido pelo sistema; você pode deixá-lo com textos curtos.
 7. INICIANTE: no primeiro ciclo, 8–12 repetições, exercício estável (máquina, cabo, halter apoiado), sem salto.
 8. BASE EM PESO LIVRE, máquina como complemento — salvo se a aluna preferir máquinas.
+10. NO MÁXIMO 4 SÉRIES POR EXERCÍCIO em uma sessão. Para fechar o volume de um grupo, use dois exercícios (ex.: stiff + flexora; agachamento + búlgaro), nunca 5 séries do mesmo.
+11. ROTINAS DIFERENTES COM 4 DIAS: os dois dias do mesmo tipo NÃO precisam repetir os exercícios. Monte até 4 rotinas (Superiores A, Inferiores A, Superiores B, Inferiores B) com os mesmos grupos e padrões, trocando o exercício pela mesma família, ângulo ou implemento. Isto prevalece sobre qualquer trecho de "ROTINA FIXA" mais abaixo.
+12. "notes" e "warnings" SÃO LIDOS PELA ALUNA: escreva só orientação de execução e segurança, em linguagem simples. NUNCA escreva "crédito", "volume indireto", contagem de séries por grupo nem justificativa de prescrição.
 9. SESSÃO DE 30 MIN (modelo Time Efficient da Fabrik) — hipertrofia É possível; a frequência fecha o volume:
    - Aluna treinada: pode usar drop set ou myo-reps na última série de máquina/cabo (regra 5) para ganhar volume efetivo no pouco tempo.
    - Aquecimento curto (no máximo 3 min). Parte principal em PARES A1/A2 (superset agonista–antagonista, ex.: empurrar + puxar, joelho + quadril), descanso 60–90 s no par principal e 45–60 s nos auxiliares.
@@ -432,7 +460,7 @@ O plano passa por uma conferência automática que REPROVA o que violar os ponto
    - Priorize os grupos grandes e os exercícios que dão crédito (supino/flexão, remada/puxada, búlgaro, stiff) para fechar ombro, braço, glúteo e cintura escapular sem série isolada.
    - Aquecimento: "duration" de no máximo 3 min (ex.: "3 min"); acima de 3 reprova.
    - Conta da semana: peito 10 + costas 12 + quadríceps 10 + posteriores 10 + core 10 + panturrilha 6 = 58 séries diretas. Glúteo, ombro, bíceps, tríceps e cintura escapular fecham por CRÉDITO, sem gastar série.
-   - Com 4 dias × 15 séries = 60, TODOS os mínimos cabem e são OBRIGATÓRIOS. Exemplo que fecha em 4 dias: superiores 2× (puxada 3, remada 3, supino 3, supino inclinado 2, core 3 = 14) e inferiores 2× (agachamento 3, agachamento búlgaro 2, stiff 3, flexora 2, panturrilha 3, core 2 = 15). Glúteo fecha 10 com stiff (6) + búlgaro (4). Distribuição livre: não precisa ser 5 exercícios × 3 séries.
+   - Com 4 dias × 15 séries = 60, TODOS os mínimos cabem e são OBRIGATÓRIOS. Exemplo que fecha em 4 dias, com 4 rotinas diferentes: Superiores A (puxada 3, supino reto 3, remada 3, supino inclinado 2, core 3 = 14); Inferiores A (agachamento 3, stiff com barra 3, agachamento búlgaro 2, mesa flexora 2, panturrilha 3, core 2 = 15); Superiores B (outra remada 3, supino em máquina ou halter 3, outra puxada 3, outro exercício de peito 2, core 3 = 14); Inferiores B (leg press 3, stiff com halter 3, agachamento búlgaro 2, cadeira flexora 2, panturrilha 3, core 2 = 15). Glúteo fecha 10 com stiff (6) + búlgaro (4), ou com série direta de glúteo (elevação pélvica). Distribuição livre: não precisa ser 5 exercícios × 3 séries.
    - Se dias × máximo de séries der de 54 a 57, todos os mínimos continuam obrigatórios e só o core cede: core = 10 − o que falta para 58.
    - Abaixo de 54 séries na semana, monte o maior volume que cabe no limite, distribuído na semana; o treinador revisa.
 `;
