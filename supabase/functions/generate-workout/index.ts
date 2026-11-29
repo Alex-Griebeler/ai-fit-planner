@@ -3690,6 +3690,7 @@ serve(async (req) => {
     // deno-lint-ignore no-explicit-any
     let workoutPlan: any;
     let validationWarnings: { success: boolean; warnings: string[]; errors: string[] } = { success: true, warnings: [], errors: [] };
+    let revalidate: (() => typeof validationWarnings) | null = null;
     let alexBest: {
       // deno-lint-ignore no-explicit-any
       plan: any;
@@ -3874,7 +3875,7 @@ serve(async (req) => {
       }
 
       // === VALIDATE THE PLAN ===
-      validationWarnings = validateWorkoutPlan(
+      revalidate = () => validateWorkoutPlan(
         workoutPlan,
         filteredExercises,
         {
@@ -3890,6 +3891,7 @@ serve(async (req) => {
           bodyAreas: enrichedValidatedData.bodyAreas || [],
         }
       );
+      validationWarnings = revalidate();
 
       if (validationWarnings.errors.length > 0) {
         console.error("Workout plan validation ERRORS:", validationWarnings.errors);
@@ -3918,10 +3920,14 @@ serve(async (req) => {
         const recheck = checkAlexRules(repaired.plan, alexCtx);
         const overMax = (list: string[]) => list.filter((b) => b.includes("o máximo para o tempo dela")).length;
         // Sessão acima do tempo é o erro mais grave: o conserto vale sempre que ele some.
-        if (repaired.changes.length > 0 && (recheck.blocking.length <= alexCheck.blocking.length || overMax(recheck.blocking) < overMax(alexCheck.blocking))) {
+        const fresh = recheck.blocking.filter((b) => !alexCheck.blocking.some((o) => o.split(":")[0] === b.split(":")[0])).length;
+        const better = recheck.blocking.length < alexCheck.blocking.length && fresh === 0;
+        const fixesOverMax = overMax(recheck.blocking) < overMax(alexCheck.blocking);
+        if (repaired.changes.length > 0 && (better || fixesOverMax)) {
           workoutPlan = repaired.plan;
           alexCheck = recheck;
           alexRepairs = repaired.changes;
+          if (revalidate) validationWarnings = revalidate(); // a validação vale para o plano que será entregue
         }
       }
       console.log(`[ALEX] Tentativa ${alexAttempt}: ${alexRawBlocking.length} bloqueio(s) da IA, ${alexCheck.blocking.length} após conserto`, alexCheck.blocking, alexRepairs);

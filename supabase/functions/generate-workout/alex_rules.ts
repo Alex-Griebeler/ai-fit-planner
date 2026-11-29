@@ -176,8 +176,8 @@ export const ALEX_BEGINNER_DIRECT_GLUTE_SETS = 4;
 export const ALEX_WARMUP_MAX_MINUTES_30 = 3;
 /** Nenhum exercício com mais de 4 séries na sessão: o volume se divide entre exercícios (decisão do Alex, 29/11). */
 export const ALEX_MAX_SETS_PER_EXERCISE = 4;
-// Iniciante: nada de búlgaro, afundo ou passada (instáveis e complexos).
-export const ALEX_BEGINNER_FORBIDDEN = /(bulgaro|afundo|passada|avanco)/;
+// Iniciante: nada de búlgaro, afundo, passada ou unilateral (instáveis e complexos).
+export const ALEX_BEGINNER_FORBIDDEN = /(bulgaro|afundo|passada|avanco|unilat|uni-lat)/;
 /** Conversa interna de prescrição que a aluna não deve ler nas observações nem nos avisos. */
 const INTERNAL_JARGON = /(\bcreditos?\b|volume indireto|trabalho indireto)/;
 
@@ -422,7 +422,7 @@ export function checkAlexRules(plan: any, ctx: AlexCheckContext): AlexCheckResul
       byType.get(type)!.add(signature);
     }
     if (unstable.length > 0) {
-      blocking.push(`Iniciante não faz búlgaro nem afundo; troque por exercício simples e estável (leg press, agachamento guiado, cadeira extensora): ${[...new Set(unstable)].slice(0, 6).join("; ")}.`);
+      blocking.push(`Iniciante não faz búlgaro, afundo nem unilateral; troque por exercício simples e estável (leg press, agachamento guiado, cadeira extensora): ${[...new Set(unstable)].slice(0, 6).join("; ")}.`);
     }
     const varied = [...byType.entries()].filter(([, v]) => v.size > 1).map(([k]) => k);
     if (varied.length > 0) notes.push(`Iniciante com rotinas diferentes no mesmo tipo de dia (${varied.join(", ")}): o combinado é repetir a mesma rotina.`);
@@ -481,6 +481,33 @@ export function repairAlexPlan(inputPlan: any, ctx: AlexCheckContext): AlexRepai
     equipment: ctx.catalogEquipment?.get(lower),
   }));
 
+  const KEEP = new Set(["order", "name", "equipment", "muscleGroup", "sets", "reps", "rest", "intensity", "notes", "isCompound", "alternatives"]);
+  /** Depois de trocar o nome: só ficam os campos do formato padrão; nada específico do exercício anterior. */
+  // deno-lint-ignore no-explicit-any
+  const cleanSwapped = (ex: any) => {
+    for (const k of Object.keys(ex)) if (!KEEP.has(k)) delete ex[k];
+    ex.alternatives = [];
+    const top = maxReps(ex?.reps);
+    if (top === null || top > ALEX_MAX_REPS_HYPERTROPHY) ex.reps = "10-12";
+    const reserve = minReserve(ex?.intensity);
+    if (reserve === null || reserve < 2) ex.intensity = "2-3 RR";
+  };
+  /** Exercício novo, montado do catálogo (não herda nada do vizinho além do descanso). */
+  // deno-lint-ignore no-explicit-any
+  const fromCatalog = (entry: { name: string; groupLabel?: string; equipment?: string }, sets: number, notes: string, neighbor: any) => ({
+    order: 0,
+    name: entry.name,
+    equipment: entry.equipment ?? "",
+    muscleGroup: entry.groupLabel ?? "",
+    sets,
+    reps: "10-12",
+    rest: typeof neighbor?.rest === "string" ? neighbor.rest : "60s",
+    intensity: "2-3 RR",
+    notes,
+    isCompound: false,
+    alternatives: [],
+  });
+
   // A0. Iniciante: búlgaro/afundo vira exercício estável do mesmo grupo (leg press primeiro).
   if (beginner) {
     for (const w of workouts) {
@@ -499,6 +526,7 @@ export function repairAlexPlan(inputPlan: any, ctx: AlexCheckContext): AlexRepai
         if (pick.equipment) ex.equipment = pick.equipment;
         ex.notes = "Movimento controlado, amplitude completa, sem trancar a respiração.";
         ex.alternatives = [];
+        cleanSwapped(ex);
       }
     }
   }
@@ -533,6 +561,7 @@ export function repairAlexPlan(inputPlan: any, ctx: AlexCheckContext): AlexRepai
     }
   }
 
+  const runCurl = () => {
   // B. Dia com dois exercícios de posteriores sem flexora: o último vira flexora do catálogo.
   const curls = catalogEntries.filter((c) => c.group === "hamstrings" && c.plain.includes("flexora") && !/unilat/.test(c.plain));
   if (curls.length > 0) {
@@ -550,10 +579,14 @@ export function repairAlexPlan(inputPlan: any, ctx: AlexCheckContext): AlexRepai
         if (pick.equipment) target.equipment = pick.equipment;
         target.isCompound = false;
         target.notes = "Movimento controlado, sem tirar o quadril do apoio.";
+        cleanSwapped(target);
         target.alternatives = curls.filter((c) => c.name !== pick.name).map((c) => c.name).slice(0, 2);
       }
     }
   }
+
+  };
+  runCurl();
 
   if (!strict) return { plan, changes };
 
@@ -627,6 +660,7 @@ export function repairAlexPlan(inputPlan: any, ctx: AlexCheckContext): AlexRepai
       target.isCompound = true;
       target.notes = "Joelhos levemente flexionados, coluna reta; leve o quadril para trás e suba contraindo o glúteo.";
       target.alternatives = [];
+      cleanSwapped(target);
       return true;
     }
     return false;
@@ -693,6 +727,7 @@ export function repairAlexPlan(inputPlan: any, ctx: AlexCheckContext): AlexRepai
           glute.isCompound = true;
           glute.notes = "Tronco levemente inclinado à frente; desça com controle e suba empurrando o chão com a perna da frente.";
           glute.alternatives = [];
+          cleanSwapped(glute);
           done = true;
           break;
         }
@@ -734,15 +769,7 @@ export function repairAlexPlan(inputPlan: any, ctx: AlexCheckContext): AlexRepai
         const entry = catalogEntries.find((c) => c.lower === chosen)!;
         const model = same[same.length - 1];
         const position = exs.indexOf(model) + 1;
-        exs.splice(position, 0, {
-          ...model,
-          name: entry.name,
-          sets,
-          muscleGroup: entry.groupLabel ?? model.muscleGroup,
-          equipment: entry.equipment ?? model.equipment,
-          notes: "Movimento controlado, amplitude completa, sem trancar a respiração.",
-          alternatives: [],
-        });
+        exs.splice(position, 0, fromCatalog(entry, sets, "Movimento controlado, amplitude completa, sem trancar a respiração.", model));
         exs.forEach((ex, i) => { ex.order = i + 1; });
         changes.push(`${w.name}: entra ${entry.name} com ${sets} série(s) (${lacking})`);
         done = true;
@@ -815,6 +842,7 @@ export function repairAlexPlan(inputPlan: any, ctx: AlexCheckContext): AlexRepai
           target.isCompound = true;
           target.notes = "Tronco levemente inclinado à frente; desça com controle e suba empurrando o chão com a perna da frente.";
           target.alternatives = [];
+          cleanSwapped(target);
           done = true;
           break;
         }
@@ -863,19 +891,11 @@ export function repairAlexPlan(inputPlan: any, ctx: AlexCheckContext): AlexRepai
             changes.push(`${w.name}: ${donor.name} −1 série (abre espaço para glúteo)`);
             sets = Math.max(sets, 0) + 1;
           }
-          if (sets < 1) continue;
+          if (sets < 2) continue; // exercício novo com 1 série só não entra
           // deno-lint-ignore no-explicit-any
           const lowerEx = [...exs].reverse().find((ex: any) => ["hamstrings", "quadriceps"].includes(String(groupOf(ex))));
           const model = lowerEx ?? exs[exs.length - 1] ?? {};
-          exs.splice(exs.indexOf(model) + 1, 0, {
-            ...model,
-            name: entry.name,
-            sets,
-            muscleGroup: entry.groupLabel ?? "Glúteos",
-            equipment: entry.equipment ?? model.equipment,
-            notes: "Suba contraindo o glúteo e desça com controle, sem arquear a lombar.",
-            alternatives: [],
-          });
+          exs.splice(exs.indexOf(model) + 1, 0, fromCatalog(entry, sets, "Suba contraindo o glúteo e desça com controle, sem arquear a lombar.", model));
           exs.forEach((ex, i) => { ex.order = i + 1; });
           changes.push(`${w.name}: entra ${entry.name} com ${sets} série(s) (glúteo)`);
           done = true;
@@ -893,6 +913,7 @@ export function repairAlexPlan(inputPlan: any, ctx: AlexCheckContext): AlexRepai
   runMinimums();
   runGlutes();
   runMinimums();
+  runCurl(); // o conserto pode ter posto um segundo exercício de posteriores no dia
 
   return { plan, changes };
 }

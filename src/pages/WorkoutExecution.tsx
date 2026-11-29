@@ -69,6 +69,7 @@ export default function WorkoutExecution() {
     
     // Sem parâmetro: primeiro treino. Com parâmetro que não existe no plano: não encontrado.
     if (!dayParam) return planData.workouts[0] ?? null;
+    if (dayParam === 'undefined') return planData.workouts[0] ?? null; // plano antigo sem dia
     return planData.workouts.find((w: WorkoutDay) => w.day === dayParam) ?? null;
   }, [activePlan, dayParam]);
 
@@ -409,7 +410,8 @@ export default function WorkoutExecution() {
 
   // Handle workout completion
   const handleFinishWorkout = useCallback(async () => {
-    await flushPendingLoads();
+    // A carga que faltava salvar não pode impedir a conclusão do treino
+    await flushPendingLoads().catch((error) => console.error(error));
     if (executionSession) {
       try {
         await completeSession(executionSession.id);

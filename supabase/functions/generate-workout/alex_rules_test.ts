@@ -434,3 +434,18 @@ Deno.test("conserto: iniciante 3×45 real do gpt-6.1 (flexora + abdutora 9, tudo
   const after = checkAlexRules(fixed.plan, ctx);
   assertEquals(after.blocking.length, 0, after.blocking.join("\n") + "\n--\n" + fixed.changes.join("\n"));
 });
+
+Deno.test("iniciante: unilateral também trava; troca não herda campo do exercício anterior", () => {
+  const ctx = { ...repairCtx, experienceLevel: "beginner",
+    catalogNames: new Set([...repairCtx.catalogNames, "leg press unilateral"]),
+    catalogGroups: new Map([...repairCtx.catalogGroups, ["leg press unilateral", "Quadríceps"]]) };
+  const day = () => ({ name: "Inferiores", warmup: { duration: "3 min" }, exercises: [ex("Agachamento", "Quadríceps", 3), { ...ex("Leg press unilateral", "Quadríceps", 3), videoUrl: "x", technique: "drop set" }, ex("Stiff", "Posterior de coxa", 3)] });
+  const plan = { workouts: [day()] };
+  assert(checkAlexRules(plan, ctx).blocking.some((b) => b.startsWith("Iniciante não faz")));
+  const fixed = repairAlexPlan(plan, ctx);
+  const swapped = fixed.plan.workouts[0].exercises[1];
+  assertEquals(swapped.name.toLowerCase(), "leg press inclinado");
+  assertEquals(swapped.videoUrl, undefined);
+  assertEquals(swapped.technique, undefined);
+  for (const w of fixed.plan.workouts) for (const e of w.exercises) assert(e.sets >= 2, `${e.name} ficou com ${e.sets}`);
+});
