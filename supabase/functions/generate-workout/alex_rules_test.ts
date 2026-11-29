@@ -449,3 +449,16 @@ Deno.test("iniciante: unilateral também trava; troca não herda campo do exerc�
   assertEquals(swapped.technique, undefined);
   for (const w of fixed.plan.workouts) for (const e of w.exercises) assert(e.sets >= 2, `${e.name} ficou com ${e.sets}`);
 });
+
+Deno.test("conserto: plano sem nenhum exercício de core ganha core do catálogo", () => {
+  const groups: [string, string][] = [
+    ["remada aberta", "Cintura Escapular"], ["supino máquina", "Peitoral"], ["leg press sentado", "Quadríceps"],
+    ["stiff com halter", "Posteriores de Coxa"], ["cadeira abdutora", "Glúteos"], ["panturrilha", "Gastrocnêmios"], ["abdominal na máquina", "Core"],
+  ];
+  const ctx = { ...repairCtx, experienceLevel: "beginner", sessionDuration: "45min", trainingDaysCount: 3, maxSetsPerSession: 20,
+    catalogNames: new Set(groups.map((g) => g[0])), catalogGroups: new Map(groups), catalogOriginalNames: new Map(groups.map((g) => [g[0], g[0]] as [string, string])) };
+  const day = () => ({ name: "Full Body", exercises: [ex("Remada aberta", "Costas", 4), ex("Supino máquina", "Peito", 4), ex("Leg press sentado", "Quadríceps", 4), ex("Stiff com halter", "Posterior", 4), ex("Cadeira abdutora", "Glúteos", 2), ex("Panturrilha", "Panturrilhas", 2, "12-15")] });
+  const fixed = repairAlexPlan({ workouts: [day(), day(), day()] }, ctx);
+  const after = checkAlexRules(fixed.plan, ctx);
+  assertEquals(after.blocking.length, 0, after.blocking.join("\n") + "\n--\n" + fixed.changes.join("\n"));
+});

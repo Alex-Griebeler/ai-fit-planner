@@ -741,7 +741,11 @@ export function repairAlexPlan(inputPlan: any, ctx: AlexCheckContext): AlexRepai
         const exs: any[] = w?.exercises ?? [];
         // deno-lint-ignore no-explicit-any
         const same = exs.filter((ex: any) => groupOf(ex) === lacking && setsOf(ex) > 0);
-        if (same.length === 0) continue;
+        // core entra em qualquer dia; panturrilha só em dia que já tem perna; os demais só onde o grupo já está
+        // deno-lint-ignore no-explicit-any
+        const hasLegs = exs.some((ex: any) => ["quadriceps", "hamstrings"].includes(String(groupOf(ex))));
+        if (same.length === 0 && !(lacking === "core" || (lacking === "calves" && hasLegs))) continue;
+        if (exs.length === 0) continue;
         const used = new Set(exs.map((ex) => key(ex?.name)));
         // deno-lint-ignore no-explicit-any
         const altName = same.flatMap((ex: any) => Array.isArray(ex?.alternatives) ? ex.alternatives : [])
@@ -767,7 +771,7 @@ export function repairAlexPlan(inputPlan: any, ctx: AlexCheckContext): AlexRepai
         }
         if (sets < 2) continue; // exercício novo com 1 série só não entra
         const entry = catalogEntries.find((c) => c.lower === chosen)!;
-        const model = same[same.length - 1];
+        const model = same[same.length - 1] ?? exs[exs.length - 1];
         const position = exs.indexOf(model) + 1;
         exs.splice(position, 0, fromCatalog(entry, sets, "Movimento controlado, amplitude completa, sem trancar a respiração.", model));
         exs.forEach((ex, i) => { ex.order = i + 1; });
