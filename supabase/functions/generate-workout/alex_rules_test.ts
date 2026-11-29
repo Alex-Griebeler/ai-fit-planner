@@ -347,3 +347,27 @@ Deno.test("conserto: iniciante não recebe búlgaro", () => {
   const fixed = repairAlexPlan(plan, { ...repairCtx, experienceLevel: "beginner" });
   assert(!JSON.stringify(fixed.plan).toLowerCase().includes("búlgaro"));
 });
+
+Deno.test("conserto: quadríceps com um exercício só e glúteo direto vira búlgaro (caso real 3.8-flash)", () => {
+  const upper = () => ({ name: "Superiores", warmup: { duration: "3 min" }, exercises: [ex("Puxada", "Costas", 3), ex("Remada", "Costas", 3), ex("Supino", "Peito", 3), ex("Supino 30", "Peito", 2), ex("Abdominal", "Core", 3, "12-15")] });
+  const lower = () => ({ name: "Inferiores", warmup: { duration: "3 min" }, exercises: [ex("Leg press inclinado", "Quadríceps", 3), ex("Stiff", "Posterior de coxa", 3), ex("Mesa flexora", "Posterior de coxa", 2), ex("Elevação pélvica na máquina", "Glúteos", 2), ex("Panturrilha", "Panturrilhas", 3, "12-15"), ex("Abdominal", "Core", 2, "12-15")] });
+  const plan = { workouts: [upper(), lower(), upper(), lower()] };
+  const before = checkAlexRules(plan, repairCtx);
+  assert(before.blocking.some((b) => b.startsWith("quadriceps")), before.blocking.join("\n"));
+  const fixed = repairAlexPlan(plan, repairCtx);
+  const after = checkAlexRules(fixed.plan, repairCtx);
+  assertEquals(after.blocking.length, 0, after.blocking.join("\n") + "\n" + fixed.changes.join("\n"));
+});
+
+Deno.test("conserto: grupo sem espaço nos exercícios recebe a alternativa indicada pela IA", () => {
+  const ctx = { ...repairCtx, maxSetsPerSession: 20, sessionDuration: "45min", experienceLevel: "beginner",
+    catalogNames: new Set([...repairCtx.catalogNames, "leg press sentado"]),
+    catalogGroups: new Map([...repairCtx.catalogGroups, ["leg press sentado", "Quadríceps"]]) };
+  const upper = () => ({ name: "Superiores", exercises: [ex("Puxada", "Costas", 3), ex("Remada", "Costas", 3), ex("Supino", "Peito", 3), ex("Supino 30", "Peito", 2), ex("Abdominal", "Core", 3, "12-15")] });
+  const lower = () => ({ name: "Inferiores", exercises: [{ ...ex("Leg press inclinado", "Quadríceps", 3), alternatives: ["Agachamento búlgaro", "Leg press sentado"] }, ex("Stiff", "Posterior de coxa", 3), ex("Mesa flexora", "Posterior de coxa", 2), ex("Elevação pélvica na máquina", "Glúteos", 2), ex("Panturrilha", "Panturrilhas", 3, "12-15"), ex("Abdominal", "Core", 2, "12-15")] });
+  const fixed = repairAlexPlan({ workouts: [upper(), lower(), upper(), lower()] }, ctx);
+  const after = checkAlexRules(fixed.plan, ctx);
+  assertEquals(after.blocking.length, 0, after.blocking.join("\n") + "\n" + fixed.changes.join("\n"));
+  assert(fixed.changes.some((c) => c.includes("entra Leg press sentado") || c.includes("entra leg press sentado")), fixed.changes.join("\n"));
+  assert(!JSON.stringify(fixed.plan.workouts.map((w: { exercises: { name: string }[] }) => w.exercises.map((e) => e.name))).toLowerCase().includes("búlgaro"));
+});

@@ -589,6 +589,80 @@ export function repairAlexPlan(inputPlan: any, ctx: AlexCheckContext): AlexRepai
         }
       }
     }
+    // 2b) quadríceps em falta e o dia tem série direta de glúteo: ela vira agachamento búlgaro
+    //     (conta para quadríceps e mantém o glúteo pelo crédito). Nunca para iniciante.
+    if (!done && lacking === "quadriceps" && !beginner) {
+      const bulg = catalogEntries.find((c) => c.group === "quadriceps" && c.plain.includes("bulgaro"));
+      if (bulg) {
+        for (const w of workouts) {
+          // deno-lint-ignore no-explicit-any
+          const exs: any[] = w?.exercises ?? [];
+          // deno-lint-ignore no-explicit-any
+          if (exs.some((ex: any) => stripAccents(String(ex?.name)).includes("bulgaro"))) continue;
+          // deno-lint-ignore no-explicit-any
+          if (!exs.some((ex: any) => groupOf(ex) === "quadriceps")) continue;
+          // deno-lint-ignore no-explicit-any
+          const glute = exs.find((ex: any) => groupOf(ex) === "glutes" && setsOf(ex) > 0);
+          if (!glute) continue;
+          changes.push(`${w.name}: ${glute.name} → ${bulg.name} (quadríceps e glúteo)`);
+          glute.name = bulg.name;
+          if (bulg.groupLabel) glute.muscleGroup = bulg.groupLabel;
+          if (bulg.equipment) glute.equipment = bulg.equipment;
+          glute.isCompound = true;
+          glute.notes = "Tronco levemente inclinado à frente; desça com controle e suba empurrando o chão com a perna da frente.";
+          glute.alternatives = [];
+          done = true;
+          break;
+        }
+      }
+    }
+    // 2c) nenhum exercício do grupo aceita mais série: entra um segundo exercício do grupo,
+    //     tirado das alternativas que a própria IA indicou (e que existem no catálogo).
+    if (!done) {
+      for (const w of workouts) {
+        // deno-lint-ignore no-explicit-any
+        const exs: any[] = w?.exercises ?? [];
+        // deno-lint-ignore no-explicit-any
+        const same = exs.filter((ex: any) => groupOf(ex) === lacking && setsOf(ex) > 0);
+        if (same.length === 0) continue;
+        const used = new Set(exs.map((ex) => key(ex?.name)));
+        // deno-lint-ignore no-explicit-any
+        const altName = same.flatMap((ex: any) => Array.isArray(ex?.alternatives) ? ex.alternatives : [])
+          .map((a: unknown) => key(a))
+          .find((a: string) => ctx.catalogNames.has(a) && !used.has(a) && normalizeMuscle(ctx.catalogGroups?.get(a)) === lacking
+            && !(beginner && /(bulgaro|afundo|unilat)/.test(stripAccents(a))));
+        if (!altName) continue;
+        const room = ctx.maxSetsPerSession - totalOf(w);
+        let sets = Math.min(2, room);
+        if (sets < 2) {
+          // abre espaço com quem tem sobra
+          for (let i = sets; i < 2; i++) {
+            const donor = donorIn(w, count(), lacking);
+            if (!donor) break;
+            donor.sets = setsOf(donor) - 1;
+            changes.push(`${w.name}: ${donor.name} −1 série (abre espaço para ${lacking})`);
+            sets++;
+          }
+        }
+        if (sets < 1) continue;
+        const entry = catalogEntries.find((c) => c.lower === altName)!;
+        const model = same[same.length - 1];
+        const position = exs.indexOf(model) + 1;
+        exs.splice(position, 0, {
+          ...model,
+          name: entry.name,
+          sets,
+          muscleGroup: entry.groupLabel ?? model.muscleGroup,
+          equipment: entry.equipment ?? model.equipment,
+          notes: "Movimento controlado, amplitude completa, sem trancar a respiração.",
+          alternatives: [],
+        });
+        exs.forEach((ex, i) => { ex.order = i + 1; });
+        changes.push(`${w.name}: entra ${entry.name} com ${sets} série(s) (${lacking})`);
+        done = true;
+        break;
+      }
+    }
     // 3) costas não alcança 1,2 × peito: reduz o peito até o mínimo dele
     if (!done && lacking === "back" && v.direct.chest > (coreMin === null ? 2 : ALEX_LARGE_MIN)) {
       // deno-lint-ignore no-explicit-any

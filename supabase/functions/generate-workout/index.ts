@@ -2478,7 +2478,7 @@ O volume semanal (séries por grupamento) é determinado pela INTERSEÇÃO de:
 | Objetivo      | Min | Max | Característica |
 |---------------|-----|-----|----------------|
 | Emagrecimento | 8   | 20  | Alta densidade, pausas curtas |
-| Hipertrofia   | 10  | 25  | Volume máximo, progressão de carga |
+| Hipertrofia   | 10  | 20  | Mínimo 10 nos grupos grandes; teto 20 (regra do treinador) |
 | Saúde         | 6   | 14  | Submáximo, foco em técnica |
 | Performance   | 8   | 18  | Foco em intensidade |
 
@@ -2524,10 +2524,10 @@ NUNCA use RPE ou porcentagem de 1RM no campo intensity. USE APENAS formato RR.
 ### HIPERTROFIA (documento técnico):
 | Faixa        | Reps     | RR        | Descanso    | Quando Usar |
 |--------------|----------|-----------|-------------|-------------|
-| Força-Hipert | 6-8      | 1-2 RR    | 2-3 min     | Compostos principais, avançados |
+| Força-Hipert | 6-8      | 2-3 RR    | 2-3 min     | Compostos principais, avançados |
 | Hipertrofia  | 8-12     | 2-3 RR    | 90-120s     | Compostos e isoladores primários |
-| Metabólico   | 12-15    | 2-4 RR    | 60-90s      | Isoladores, acabamento |
-| Alto Rep     | 15-20    | 3-4 RR    | 45-60s      | Panturrilhas, finalizadores |
+| Metabólico   | 12-15    | 2-3 RR    | 60-90s      | Isoladores, acabamento |
+| Alto Rep     | 15-20    | 2-3 RR    | 45-60s      | SOMENTE panturrilha e core (demais grupos: máximo 15) |
 
 ### FORÇA (avançados - apenas se objetivo = performance):
 | Faixa        | Reps     | RR        | Descanso    |
@@ -3905,7 +3905,7 @@ serve(async (req) => {
         // Conserto no código (aritmética de séries e trocas simples), sem nova geração.
         const repaired = repairAlexPlan(workoutPlan, alexCtx);
         const recheck = checkAlexRules(repaired.plan, alexCtx);
-        if (repaired.changes.length > 0 && recheck.blocking.length < alexCheck.blocking.length) {
+        if (repaired.changes.length > 0 && recheck.blocking.length <= alexCheck.blocking.length) {
           workoutPlan = repaired.plan;
           alexCheck = recheck;
           alexRepairs = repaired.changes;
@@ -4544,7 +4544,7 @@ ${densityStrategy.allowIsolation
   ? `✅ ISOLADOS PERMITIDOS - usuário solicitou foco em: ${userData.bodyAreas?.filter(a => 
       ['arms', 'biceps', 'triceps', 'braços', 'bíceps', 'tríceps', 'shoulders', 'ombros'].includes(a.toLowerCase())
     ).join(', ') || 'áreas específicas'}`
-  : `❌ SEM ISOLADOS - usar apenas COMPOSTOS. Braços/Tríceps trabalham indiretamente em compostos.`
+  : `❌ SEM ISOLADOS DE BRAÇO E OMBRO - bíceps, tríceps e ombro fecham pelos compostos (supino, remada, puxada). Panturrilha, core e flexora (mesa/cadeira) NÃO entram nesta proibição: continuam obrigatórios.`
 }
 
 ### INSTRUÇÕES DE DENSIDADE:
@@ -4561,7 +4561,7 @@ ${!densityStrategy.allowIsolation ? `
 ### GRUPOS COM TRABALHO INDIRETO APENAS:
 - Bíceps: coberto por remadas e puxadas
 - Tríceps: coberto por supino e desenvolvimento
-- Panturrilha: coberto por agachamentos e leg press` : ''}
+- Panturrilha e core NÃO entram aqui: continuam com exercício direto` : ''}
 
 ❌ PROIBIDO: Supersets entre equipamentos diferentes (problema de logística)
 ` : '';
@@ -4699,7 +4699,7 @@ Gere um plano de treino completo seguindo RIGOROSAMENTE:
 12. Aquecimento: ${densityStrategy.warmupStrategy.timeMinutes} min (${densityStrategy.warmupStrategy.description})
 13. progressionPlan DEVE refletir a periodização "${periodizationConfig.type}"
 14. Se dias são CONSECUTIVOS: EVITE mesmo grupamento principal em dias seguidos
-${!densityStrategy.allowIsolation ? `15. ❌ SEM ISOLADOS: Use APENAS exercícios compostos. Bíceps/Tríceps = trabalho indireto` : ''}
+${!densityStrategy.allowIsolation ? `15. ❌ SEM ISOLADOS DE BRAÇO E OMBRO (fecham pelos compostos). Panturrilha, core e flexora continuam obrigatórios` : ''}
 ${userData.includeCardio ? `
 ## CARDIO SOLICITADO
 - Timing preferido: ${getCardioTimingLabel(userData.cardioTiming)}
