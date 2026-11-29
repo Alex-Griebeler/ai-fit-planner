@@ -1,3 +1,6 @@
+import { ProgramWeekBanner } from '@/components/ProgramWeekBanner';
+import { useProgramWeek } from '@/hooks/useProgramWeek';
+import { getWeekReserve } from '@/lib/programWeek';
 import { useState, useEffect, useMemo, useCallback, useRef } from 'react';
 import { useNavigate, useSearchParams, useLocation } from 'react-router-dom';
 import { motion, AnimatePresence } from 'framer-motion';
@@ -72,6 +75,9 @@ export default function WorkoutExecution() {
     if (dayParam === 'undefined') return planData.workouts[0] ?? null; // plano antigo sem dia
     return planData.workouts.find((w: WorkoutDay) => w.day === dayParam) ?? null;
   }, [activePlan, dayParam]);
+
+  const planProgression = (activePlan?.plan_data as { progressionPlan?: unknown } | null)?.progressionPlan;
+  const programWeek = useProgramWeek(activePlan?.id, planProgression);
 
   const sessionKey = useMemo(() => {
     if (!activePlan?.id || !workout?.day) return null;
@@ -498,6 +504,13 @@ export default function WorkoutExecution() {
 
           <WorkoutProgress {...progressStats} />
         </div>
+        <div className="px-4 pb-3">
+          <ProgramWeekBanner
+            planId={activePlan?.id}
+            progressionPlan={planProgression}
+            compact
+          />
+        </div>
       </header>
 
       {/* Timer overlay */}
@@ -545,7 +558,7 @@ export default function WorkoutExecution() {
           {workout.exercises.map((exercise: WorkoutExercise, index: number) => (
             <ExerciseCard
               key={`${exercise.name}-${index}`}
-              exercise={exercise}
+              exercise={{ ...exercise, intensity: getWeekReserve(planProgression, programWeek.week, exercise) ?? exercise.intensity }}
               completedSets={completedSets[index] || 0}
               onSetComplete={(setNum) => handleSetComplete(index, setNum)}
               onSetUndo={(setNum) => handleSetUndo(index, setNum)}

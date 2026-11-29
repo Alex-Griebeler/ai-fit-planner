@@ -41,6 +41,10 @@ export interface ProgressionPlan {
   week2?: string;
   week3?: string;
   week4?: string;
+  week5?: string;
+  week6?: string;
+  week7?: string;
+  week8?: string;
   deloadWeek?: string;
 }
 

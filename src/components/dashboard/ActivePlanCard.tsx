@@ -7,6 +7,7 @@ import { Calendar, Clock, Dumbbell, ChevronRight, Sparkles, Play } from 'lucide-
 import { format } from 'date-fns';
 import { ptBR } from 'date-fns/locale';
 import { useNavigate } from 'react-router-dom';
+import { ProgramWeekBanner } from '@/components/ProgramWeekBanner';
 
 interface ActivePlanCardProps {
   plan: WorkoutPlan | null;
@@ -27,6 +28,7 @@ interface PlanDataWorkout {
 
 interface PlanData {
   workouts?: PlanDataWorkout[];
+  progressionPlan?: unknown;
   motivationalMessage?: string;
 }
 
@@ -135,6 +137,7 @@ export function ActivePlanCard({ plan, isLoading }: ActivePlanCardProps) {
         </div>
       </CardHeader>
       <CardContent className="space-y-4">
+        <ProgramWeekBanner planId={plan.id} progressionPlan={planData?.progressionPlan} />
         <div className="flex flex-wrap gap-4 text-sm text-muted-foreground">
           <div className="flex items-center gap-1.5">
             <Calendar className="w-4 h-4" />
