@@ -3543,6 +3543,17 @@ serve(async (req) => {
       throw new Error(`Failed to fetch exercises: ${exercisesError.message}`);
     }
 
+    // Regra do Alex para iniciante: o glúteo fecha com stiff (6) + 4 séries diretas. O catálogo marca o stiff
+    // como intermediário; sem ele os mínimos não cabem em 3 × 45 min. O stiff com halter entra para a iniciante.
+    if (exercises && !allowedLevels.includes("Intermediário")) {
+      const { data: stiffRows } = await supabase
+        .from("exercises")
+        .select("name, muscle_group, movement_pattern, training_level, equipment")
+        .ilike("name", "stiff com halter%");
+      const have = new Set(exercises.map((e) => e.name));
+      for (const row of stiffRows ?? []) if (!have.has(row.name)) exercises.push(row);
+    }
+
     // === FILTER EXERCISES BY EQUIPMENT ===
     let filteredExercises = filterExercisesByEquipment(
       exercises || [],
