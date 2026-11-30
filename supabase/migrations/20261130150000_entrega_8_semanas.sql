@@ -7,7 +7,7 @@ DO $$
 BEGIN
   IF to_regclass('public.legacy_accounts') IS NULL THEN
     CREATE TABLE public.legacy_accounts (
-      user_id uuid PRIMARY KEY REFERENCES auth.users(id) ON DELETE CASCADE,
+      user_id uuid PRIMARY KEY,
       created_at timestamptz NOT NULL DEFAULT now()
     );
     INSERT INTO public.legacy_accounts(user_id) SELECT id FROM auth.users;
@@ -20,7 +20,7 @@ WHERE id = 1 AND is_active;
 
 -- 2) Tabelas ------------------------------------------------------------------
 CREATE TABLE IF NOT EXISTS public.trainer_credentials (
-  user_id uuid PRIMARY KEY REFERENCES auth.users(id) ON DELETE CASCADE,
+  user_id uuid PRIMARY KEY,
   full_name text NOT NULL,
   cref text NOT NULL
 );
@@ -190,6 +190,7 @@ BEGIN
     'exercise_load_history','data_requests'] LOOP
     EXECUTE format('ALTER TABLE public.%I ENABLE ROW LEVEL SECURITY', t);
     EXECUTE format('REVOKE INSERT, UPDATE, DELETE, TRUNCATE ON public.%I FROM anon, authenticated', t);
+    EXECUTE format('GRANT SELECT, INSERT, UPDATE, DELETE ON public.%I TO service_role', t);
   END LOOP;
 END $$;
 DROP POLICY IF EXISTS "Anyone can read service terms" ON public.service_terms;
@@ -1072,9 +1073,15 @@ RETURNS jsonb LANGUAGE plpgsql STABLE SECURITY DEFINER SET search_path TO 'publi
 BEGIN
   PERFORM public.require_trainer();
   RETURN coalesce((
-    SELECT jsonb_agg(jsonb_build_object('user_id', d.user_id, 'email', u.email, 'requested_at', d.requested_at)
-      ORDER BY d.requested_at)
-    FROM data_requests d JOIN auth.users u ON u.id = d.user_id WHERE d.resolved_at IS NULL
+    SELECT jsonb_agg(jsonb_build_object('user_id', x.user_id, 'email', x.email, 'requested_at', x.requested_at)
+      ORDER BY x.requested_at)
+    FROM (
+      -- uma linha por conta: o pedido aberto, ou o já atendido com a conta de login ainda lá (falhou na API; repetir)
+      SELECT DISTINCT ON (d.user_id) d.user_id, u.email, d.requested_at
+      FROM data_requests d JOIN auth.users u ON u.id = d.user_id
+      WHERE d.resolved_at IS NULL OR d.resolved_by IS NOT NULL
+      ORDER BY d.user_id, (d.resolved_at IS NULL) DESC, d.requested_at DESC
+    ) x
   ), '[]'::jsonb);
 END;
 $function$;
@@ -1185,16 +1192,21 @@ BEGIN
   PERFORM public.require_trainer();
   IF public.has_role(p_user_id, 'admin'::app_role) THEN RAISE EXCEPTION 'Conta do treinador não pode ser apagada aqui'; END IF;
   PERFORM public.lock_student(p_user_id);
-  IF NOT EXISTS (SELECT 1 FROM data_requests WHERE user_id = p_user_id AND resolved_at IS NULL) THEN
-    RAISE EXCEPTION 'Não há pedido de exclusão desta conta';
-  END IF;
   SELECT lower(btrim(email)) INTO v_email FROM auth.users WHERE id = p_user_id;
   IF v_email IS NULL OR v_email <> lower(btrim(coalesce(p_email, ''))) THEN
     RAISE EXCEPTION 'O e-mail digitado não confere com o da conta';
   END IF;
+  IF NOT EXISTS (SELECT 1 FROM data_requests WHERE user_id = p_user_id AND resolved_at IS NULL) THEN
+    -- dados do app já apagados numa tentativa anterior: falta só a conta de login, que a função apaga
+    IF EXISTS (SELECT 1 FROM data_requests WHERE user_id = p_user_id AND resolved_by IS NOT NULL) THEN RETURN; END IF;
+    RAISE EXCEPTION 'Não há pedido de exclusão desta conta';
+  END IF;
 
+  -- encerra a compra da conta, inclusive a liberada para o e-mail confirmado e ainda sem vínculo (exclusão antes do aceite)
   UPDATE program_access SET revoked_at = coalesce(revoked_at, now()), revoke_reason = coalesce(revoke_reason, 'conta excluída a pedido')
-  WHERE user_id = p_user_id;
+  WHERE user_id = p_user_id
+     OR (user_id IS NULL AND email = v_email
+         AND EXISTS (SELECT 1 FROM auth.users WHERE id = p_user_id AND email_confirmed_at IS NOT NULL));
   DELETE FROM prescription_feedback WHERE user_id = p_user_id;
   DELETE FROM learning_context_logs WHERE user_id = p_user_id;
   DELETE FROM notifications WHERE user_id = p_user_id;
@@ -1206,7 +1218,7 @@ BEGIN
   DELETE FROM exercise_loads WHERE user_id = p_user_id;
   DELETE FROM workout_plans WHERE user_id = p_user_id;
   UPDATE data_requests SET resolved_at = now(), resolved_by = auth.uid() WHERE user_id = p_user_id AND resolved_at IS NULL;
-  DELETE FROM auth.users WHERE id = p_user_id;
+  -- a conta de login (auth.users) é apagada em seguida pela função admin-delete-student, com a API de administração
 END;
 $function$;
 

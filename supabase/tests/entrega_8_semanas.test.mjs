@@ -375,6 +375,34 @@ const tests = {
     for (const t of ['service_consents','plan_approvals','health_clearances','exercise_load_history','program_access','legacy_accounts','trainer_credentials','program_drafts','block2_requests','data_requests'])
       assert.equal((await as(db, OLD, `SELECT * FROM ${t}`)).length, 0, t);
   },
+  async 'exclusão antes do aceite também encerra a compra liberada para o e-mail'() {
+    const db = await fresh(); const u = await newUser(db, 'a@teste.local');
+    await rpc(db, ADMIN, `admin_release_access('a@teste.local','k1')`);
+    await rpc(db, u, 'request_data_deletion()');
+    await rpc(db, ADMIN, `admin_delete_student($1,'a@teste.local')`, [u]);
+    await db.query(`DELETE FROM auth.users WHERE id=$1`, [u]); // a função apaga o login
+    const again = await newUser(db, 'a@teste.local');
+    assert.equal((await status(db, again)).code, 'COMPRA_CANCELADA');
+    assert.notEqual((await check(db, again)).allowed, true);
+  },
+  async 'pedido novo durante uma exclusão incompleta aparece uma vez só'() {
+    const db = await fresh(); const { u } = await delivered(db);
+    await rpc(db, u, 'request_data_deletion()');
+    await rpc(db, ADMIN, `admin_delete_student($1,'compradora@teste.local')`, [u]); // dados apagados; login ficou
+    await rpc(db, u, 'request_data_deletion()');
+    assert.deepEqual((await rpc(db, ADMIN, 'admin_data_requests()')).map((r) => r.user_id), [u]);
+  },
+  async 'tabelas novas seguem as regras do Lovable: sem ligação ao login e com acesso do servidor'() {
+    const db = await fresh();
+    const tables = ['legacy_accounts','trainer_credentials','service_terms','service_consents','program_access','health_clearances','program_drafts','block2_requests','plan_approvals','exercise_load_history','data_requests'];
+    const fk = (await db.query(`SELECT conrelid::regclass::text t FROM pg_constraint WHERE contype='f' AND confrelid='auth.users'::regclass`)).rows.map((r) => r.t);
+    for (const t of [...tables, 'par_q_responses']) assert.ok(!fk.includes(t) && !fk.includes(`public.${t}`), t);
+    for (const t of tables) {
+      assert.equal((await db.query(`SELECT has_table_privilege('service_role', $1, 'SELECT,INSERT,UPDATE,DELETE') ok`, [`public.${t}`])).rows[0].ok, true, t);
+      assert.equal((await db.query(`SELECT has_table_privilege('authenticated', $1, 'INSERT') ok`, [`public.${t}`])).rows[0].ok, false, t);
+    }
+    assert.doesNotMatch(newMigration(), /DELETE\s+FROM\s+auth\.users/i);
+  },
   async 'cópia dos dados traz só o que é dela'() {
     const db = await fresh(); const { u } = await delivered(db); await delivered(db, 'outra@teste.local');
     const e = await rpc(db, u, 'my_data_export()');
@@ -391,6 +419,13 @@ const tests = {
     await fails(rpc(db, ADMIN, `admin_delete_student($1,'errado@x.com')`, [u]), /não confere/i);
     await fails(rpc(db, ADMIN, `admin_delete_student($1,'antiga1@teste.local')`, [OLD]), /contas anteriores|pedido/i);
     await rpc(db, ADMIN, `admin_delete_student($1,'compradora@teste.local')`, [u]);
+    // a conta de login sai pela função admin-delete-student (API de administração), não pelo banco
+    assert.equal((await db.query(`SELECT count(*)::int n FROM auth.users WHERE id=$1`, [u])).rows[0].n, 1);
+    assert.deepEqual((await rpc(db, ADMIN, 'admin_data_requests()')).map((r) => r.user_id), [u]); // segue na lista até a conta de login sair
+    await rpc(db, ADMIN, `admin_delete_student($1,'compradora@teste.local')`, [u]); // se a API falhar, dá para repetir
+    await fails(rpc(db, ADMIN, `admin_delete_student($1,'errado@x.com')`, [u]), /não confere/i);
+    await db.query(`DELETE FROM auth.users WHERE id=$1`, [u]); // o que a API de administração faz
+    assert.equal((await rpc(db, ADMIN, 'admin_data_requests()')).length, 0);
     for (const t of ['profiles','workout_plans','workout_sessions','exercise_loads','exercise_load_history','subscriptions','user_onboarding_data','block2_requests'])
       assert.equal((await db.query(`SELECT count(*)::int n FROM ${t} WHERE user_id=$1`, [u])).rows[0].n, 0, t);
     assert.equal((await db.query(`SELECT count(*)::int n FROM auth.users WHERE id=$1`, [u])).rows[0].n, 0);

@@ -27,8 +27,15 @@ function RequestRow({ request }: { request: DataRequest }) {
   const remove = useMutation({
     retry: false,
     mutationFn: async () => {
-      const { error } = await supabase.rpc('admin_delete_student', { p_user_id: request.user_id, p_email: typed.trim() });
-      if (error) throw error;
+      // a função apaga os dados do app e depois a conta de login (API de administração do Supabase)
+      const { error } = await supabase.functions.invoke('admin-delete-student', {
+        body: { user_id: request.user_id, email: typed.trim() },
+      });
+      if (error) {
+        const context = (error as { context?: Response }).context;
+        const body = context ? await context.json().catch((): null => null) : null;
+        throw new Error(body?.error ?? error.message);
+      }
     },
     onSuccess: () => {
       toast.success('Conta excluída.');
