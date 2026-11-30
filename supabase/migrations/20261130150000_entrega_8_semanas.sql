@@ -188,14 +188,17 @@ BEGIN
   FOREACH t IN ARRAY ARRAY['legacy_accounts','trainer_credentials','service_terms','service_consents',
     'program_access','health_clearances','program_drafts','block2_requests','plan_approvals',
     'exercise_load_history','data_requests'] LOOP
-    EXECUTE format('ALTER TABLE public.%I ENABLE ROW LEVEL SECURITY', t);
+    -- ordem exigida pelo Lovable: acesso (GRANT), depois RLS, depois políticas
     EXECUTE format('REVOKE INSERT, UPDATE, DELETE, TRUNCATE ON public.%I FROM anon, authenticated', t);
     EXECUTE format('GRANT SELECT, INSERT, UPDATE, DELETE ON public.%I TO service_role', t);
+    IF t = 'service_terms' THEN
+      EXECUTE 'GRANT SELECT ON public.service_terms TO anon, authenticated';
+    END IF;
+    EXECUTE format('ALTER TABLE public.%I ENABLE ROW LEVEL SECURITY', t);
   END LOOP;
 END $$;
 DROP POLICY IF EXISTS "Anyone can read service terms" ON public.service_terms;
 CREATE POLICY "Anyone can read service terms" ON public.service_terms FOR SELECT USING (true);
-GRANT SELECT ON public.service_terms TO anon, authenticated;
 
 -- 3) Registros que não mudam ----------------------------------------------------
 CREATE OR REPLACE FUNCTION public.block_record_change()
