@@ -8,6 +8,13 @@
       "when": 1795975124976,
       "tag": "0000_trainer_plan_approval_and_subscription_lock",
       "breakpoints": true
+    },
+    {
+      "idx": 1,
+      "version": "7",
+      "when": 1796047945179,
+      "tag": "0001_entrega_8_semanas",
+      "breakpoints": true
     }
   ]
 }
