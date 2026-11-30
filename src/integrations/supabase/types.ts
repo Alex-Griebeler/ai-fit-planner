@@ -50,6 +50,103 @@ export type Database = {
         }
         Relationships: []
       }
+      block2_requests: {
+        Row: {
+          notes: string | null
+          plan_id: string
+          requested_at: string
+          user_id: string
+        }
+        Insert: {
+          notes?: string | null
+          plan_id: string
+          requested_at?: string
+          user_id: string
+        }
+        Update: {
+          notes?: string | null
+          plan_id?: string
+          requested_at?: string
+          user_id?: string
+        }
+        Relationships: [
+          {
+            foreignKeyName: "block2_requests_plan_id_fkey"
+            columns: ["plan_id"]
+            isOneToOne: true
+            referencedRelation: "workout_plans"
+            referencedColumns: ["id"]
+          },
+        ]
+      }
+      data_requests: {
+        Row: {
+          id: string
+          requested_at: string
+          resolved_at: string | null
+          resolved_by: string | null
+          user_id: string
+        }
+        Insert: {
+          id?: string
+          requested_at?: string
+          resolved_at?: string | null
+          resolved_by?: string | null
+          user_id: string
+        }
+        Update: {
+          id?: string
+          requested_at?: string
+          resolved_at?: string | null
+          resolved_by?: string | null
+          user_id?: string
+        }
+        Relationships: []
+      }
+      exercise_load_history: {
+        Row: {
+          exercise_name: string
+          id: string
+          load_date: string
+          load_value: string
+          plan_id: string
+          recorded_at: string
+          seq: number
+          user_id: string
+          workout_day: string
+        }
+        Insert: {
+          exercise_name: string
+          id?: string
+          load_date: string
+          load_value: string
+          plan_id: string
+          recorded_at?: string
+          seq?: never
+          user_id: string
+          workout_day: string
+        }
+        Update: {
+          exercise_name?: string
+          id?: string
+          load_date?: string
+          load_value?: string
+          plan_id?: string
+          recorded_at?: string
+          seq?: never
+          user_id?: string
+          workout_day?: string
+        }
+        Relationships: [
+          {
+            foreignKeyName: "exercise_load_history_plan_id_fkey"
+            columns: ["plan_id"]
+            isOneToOne: false
+            referencedRelation: "workout_plans"
+            referencedColumns: ["id"]
+          },
+        ]
+      }
       exercise_loads: {
         Row: {
           created_at: string
@@ -133,6 +230,39 @@ export type Database = {
         }
         Relationships: []
       }
+      health_clearances: {
+        Row: {
+          decided_at: string
+          decided_by: string
+          decision: string
+          id: string
+          note: string | null
+          par_q_id: string
+          seq: number
+          user_id: string
+        }
+        Insert: {
+          decided_at?: string
+          decided_by: string
+          decision: string
+          id?: string
+          note?: string | null
+          par_q_id: string
+          seq?: never
+          user_id: string
+        }
+        Update: {
+          decided_at?: string
+          decided_by?: string
+          decision?: string
+          id?: string
+          note?: string | null
+          par_q_id?: string
+          seq?: never
+          user_id?: string
+        }
+        Relationships: []
+      }
       learning_context_logs: {
         Row: {
           actual_frequency: number | null
@@ -210,6 +340,21 @@ export type Database = {
           },
         ]
       }
+      legacy_accounts: {
+        Row: {
+          created_at: string
+          user_id: string
+        }
+        Insert: {
+          created_at?: string
+          user_id: string
+        }
+        Update: {
+          created_at?: string
+          user_id?: string
+        }
+        Relationships: []
+      }
       notification_preferences: {
         Row: {
           achievement_alerts: boolean
@@ -281,6 +426,7 @@ export type Database = {
           answers: Json
           any_yes: boolean
           id: string
+          seq: number
           submitted_at: string
           user_id: string
           version: number
@@ -289,6 +435,7 @@ export type Database = {
           answers?: Json
           any_yes?: boolean
           id?: string
+          seq?: never
           submitted_at?: string
           user_id: string
           version: number
@@ -297,9 +444,91 @@ export type Database = {
           answers?: Json
           any_yes?: boolean
           id?: string
+          seq?: never
           submitted_at?: string
           user_id?: string
           version?: number
+        }
+        Relationships: []
+      }
+      plan_approvals: {
+        Row: {
+          access_id: string | null
+          anamnese: Json | null
+          approved_at: string
+          approver_cref: string | null
+          approver_id: string
+          approver_name: string | null
+          clearance_id: string | null
+          consent_id: string | null
+          id: string
+          kind: string
+          loads: Json | null
+          modality: string | null
+          model: string | null
+          objective: string | null
+          par_q: Json | null
+          par_q_id: string | null
+          plan_data: Json
+          plan_id: string
+          rules_version: string | null
+          seq: number
+          student_notes: string | null
+          trainer_note: string | null
+          user_id: string
+          valid_until: string | null
+        }
+        Insert: {
+          access_id?: string | null
+          anamnese?: Json | null
+          approved_at?: string
+          approver_cref?: string | null
+          approver_id: string
+          approver_name?: string | null
+          clearance_id?: string | null
+          consent_id?: string | null
+          id?: string
+          kind: string
+          loads?: Json | null
+          modality?: string | null
+          model?: string | null
+          objective?: string | null
+          par_q?: Json | null
+          par_q_id?: string | null
+          plan_data: Json
+          plan_id: string
+          rules_version?: string | null
+          seq?: never
+          student_notes?: string | null
+          trainer_note?: string | null
+          user_id: string
+          valid_until?: string | null
+        }
+        Update: {
+          access_id?: string | null
+          anamnese?: Json | null
+          approved_at?: string
+          approver_cref?: string | null
+          approver_id?: string
+          approver_name?: string | null
+          clearance_id?: string | null
+          consent_id?: string | null
+          id?: string
+          kind?: string
+          loads?: Json | null
+          modality?: string | null
+          model?: string | null
+          objective?: string | null
+          par_q?: Json | null
+          par_q_id?: string | null
+          plan_data?: Json
+          plan_id?: string
+          rules_version?: string | null
+          seq?: never
+          student_notes?: string | null
+          trainer_note?: string | null
+          user_id?: string
+          valid_until?: string | null
         }
         Relationships: []
       }
@@ -456,6 +685,96 @@ export type Database = {
         }
         Relationships: []
       }
+      program_access: {
+        Row: {
+          created_at: string
+          delivered_at: string | null
+          email: string
+          expires_at: string | null
+          id: string
+          order_ref: string | null
+          records_deleted_at: string | null
+          released_by: string | null
+          revoke_reason: string | null
+          revoked_at: string | null
+          seq: number
+          user_id: string | null
+        }
+        Insert: {
+          created_at?: string
+          delivered_at?: string | null
+          email: string
+          expires_at?: string | null
+          id?: string
+          order_ref?: string | null
+          records_deleted_at?: string | null
+          released_by?: string | null
+          revoke_reason?: string | null
+          revoked_at?: string | null
+          seq?: never
+          user_id?: string | null
+        }
+        Update: {
+          created_at?: string
+          delivered_at?: string | null
+          email?: string
+          expires_at?: string | null
+          id?: string
+          order_ref?: string | null
+          records_deleted_at?: string | null
+          released_by?: string | null
+          revoke_reason?: string | null
+          revoked_at?: string | null
+          seq?: never
+          user_id?: string | null
+        }
+        Relationships: []
+      }
+      program_drafts: {
+        Row: {
+          access_id: string
+          created_at: string
+          input: Json
+          model: string
+          plan_data: Json
+          plan_id: string
+          rules_version: string
+        }
+        Insert: {
+          access_id: string
+          created_at?: string
+          input: Json
+          model: string
+          plan_data: Json
+          plan_id: string
+          rules_version: string
+        }
+        Update: {
+          access_id?: string
+          created_at?: string
+          input?: Json
+          model?: string
+          plan_data?: Json
+          plan_id?: string
+          rules_version?: string
+        }
+        Relationships: [
+          {
+            foreignKeyName: "program_drafts_access_id_fkey"
+            columns: ["access_id"]
+            isOneToOne: false
+            referencedRelation: "program_access"
+            referencedColumns: ["id"]
+          },
+          {
+            foreignKeyName: "program_drafts_plan_id_fkey"
+            columns: ["plan_id"]
+            isOneToOne: true
+            referencedRelation: "workout_plans"
+            referencedColumns: ["id"]
+          },
+        ]
+      }
       push_subscriptions: {
         Row: {
           auth: string
@@ -516,6 +835,80 @@ export type Database = {
         }
         Relationships: []
       }
+      service_consents: {
+        Row: {
+          accepted_health_data: boolean
+          accepted_service: boolean
+          account_email: string | null
+          content_hash: string
+          created_at: string
+          id: string
+          kind: string
+          seq: number
+          term_version: string
+          user_id: string
+        }
+        Insert: {
+          accepted_health_data: boolean
+          accepted_service: boolean
+          account_email?: string | null
+          content_hash: string
+          created_at?: string
+          id?: string
+          kind: string
+          seq?: never
+          term_version: string
+          user_id: string
+        }
+        Update: {
+          accepted_health_data?: boolean
+          accepted_service?: boolean
+          account_email?: string | null
+          content_hash?: string
+          created_at?: string
+          id?: string
+          kind?: string
+          seq?: never
+          term_version?: string
+          user_id?: string
+        }
+        Relationships: [
+          {
+            foreignKeyName: "service_consents_term_version_fkey"
+            columns: ["term_version"]
+            isOneToOne: false
+            referencedRelation: "service_terms"
+            referencedColumns: ["version"]
+          },
+        ]
+      }
+      service_terms: {
+        Row: {
+          content_hash: string
+          effective_at: string
+          is_current: boolean
+          privacy_sections: Json
+          sections: Json
+          version: string
+        }
+        Insert: {
+          content_hash: string
+          effective_at: string
+          is_current?: boolean
+          privacy_sections: Json
+          sections: Json
+          version: string
+        }
+        Update: {
+          content_hash?: string
+          effective_at?: string
+          is_current?: boolean
+          privacy_sections?: Json
+          sections?: Json
+          version?: string
+        }
+        Relationships: []
+      }
       subscriptions: {
         Row: {
           created_at: string
@@ -554,6 +947,24 @@ export type Database = {
           stripe_customer_id?: string | null
           stripe_subscription_id?: string | null
           updated_at?: string
+          user_id?: string
+        }
+        Relationships: []
+      }
+      trainer_credentials: {
+        Row: {
+          cref: string
+          full_name: string
+          user_id: string
+        }
+        Insert: {
+          cref: string
+          full_name: string
+          user_id: string
+        }
+        Update: {
+          cref?: string
+          full_name?: string
           user_id?: string
         }
         Relationships: []
@@ -710,6 +1121,12 @@ export type Database = {
       }
       workout_plans: {
         Row: {
+          access_id: string | null
+          approved_by_cref: string | null
+          approved_by_name: string | null
+          block: number | null
+          block_started_at: string | null
+          block_valid_until: string | null
           created_at: string
           description: string | null
           expires_at: string | null
@@ -730,6 +1147,12 @@ export type Database = {
           weekly_frequency: number
         }
         Insert: {
+          access_id?: string | null
+          approved_by_cref?: string | null
+          approved_by_name?: string | null
+          block?: number | null
+          block_started_at?: string | null
+          block_valid_until?: string | null
           created_at?: string
           description?: string | null
           expires_at?: string | null
@@ -750,6 +1173,12 @@ export type Database = {
           weekly_frequency: number
         }
         Update: {
+          access_id?: string | null
+          approved_by_cref?: string | null
+          approved_by_name?: string | null
+          block?: number | null
+          block_started_at?: string | null
+          block_valid_until?: string | null
           created_at?: string
           description?: string | null
           expires_at?: string | null
@@ -769,7 +1198,15 @@ export type Database = {
           user_rating?: number | null
           weekly_frequency?: number
         }
-        Relationships: []
+        Relationships: [
+          {
+            foreignKeyName: "workout_plans_access_id_fkey"
+            columns: ["access_id"]
+            isOneToOne: false
+            referencedRelation: "program_access"
+            referencedColumns: ["id"]
+          },
+        ]
       }
       workout_sessions: {
         Row: {
@@ -838,14 +1275,72 @@ export type Database = {
       [_ in never]: never
     }
     Functions: {
+      accept_service_terms: {
+        Args: {
+          p_accept_health_data: boolean
+          p_accept_service: boolean
+          p_version: string
+        }
+        Returns: Json
+      }
+      add_load_history: {
+        Args: {
+          p_day: string
+          p_exercise: string
+          p_load: string
+          p_plan_id: string
+          p_user_id: string
+        }
+        Returns: undefined
+      }
+      admin_approve_block2: {
+        Args: { p_plan_data?: Json; p_plan_id: string; p_trainer_note?: string }
+        Returns: Json
+      }
       admin_approve_plan: {
         Args: { p_plan_data?: Json; p_plan_id: string; p_trainer_note?: string }
         Returns: Json
       }
+      admin_data_requests: { Args: never; Returns: Json }
+      admin_decide_clearance: {
+        Args: { p_decision: string; p_note?: string; p_par_q_id: string }
+        Returns: undefined
+      }
+      admin_delete_student: {
+        Args: { p_email: string; p_user_id: string }
+        Returns: undefined
+      }
+      admin_plan_history: { Args: { p_user_id: string }; Returns: Json }
+      admin_plan_loads: { Args: { p_plan_id: string }; Returns: Json }
       admin_plans_for_review: {
         Args: { p_include_reviewed?: boolean }
         Returns: Json
       }
+      admin_program_buyers: { Args: never; Returns: Json }
+      admin_purge_old_records: { Args: never; Returns: number }
+      admin_release_access: {
+        Args: { p_email: string; p_order_ref?: string }
+        Returns: Json
+      }
+      admin_revoke_access: {
+        Args: { p_access_id: string; p_reason: string }
+        Returns: undefined
+      }
+      assert_program_approvable: {
+        Args: { p_plan: Database["public"]["Tables"]["workout_plans"]["Row"] }
+        Returns: {
+          cref: string
+          full_name: string
+          user_id: string
+        }
+        SetofOptions: {
+          from: "workout_plans"
+          to: "trainer_credentials"
+          isOneToOne: true
+          isSetofReturn: false
+        }
+      }
+      block2_draft: { Args: { p_plan_id: string }; Returns: Json }
       check_rate_limit: {
         Args: {
           p_endpoint: string
@@ -861,6 +1356,30 @@ export type Database = {
         }[]
       }
       cleanup_old_rate_limits: { Args: never; Returns: undefined }
+      current_consent_id: { Args: { p_user_id: string }; Returns: string }
+      current_program_access: {
+        Args: { p_user_id: string }
+        Returns: {
+          created_at: string
+          delivered_at: string | null
+          email: string
+          expires_at: string | null
+          id: string
+          order_ref: string | null
+          records_deleted_at: string | null
+          released_by: string | null
+          revoke_reason: string | null
+          revoked_at: string | null
+          seq: number
+          user_id: string | null
+        }[]
+        SetofOptions: {
+          from: "*"
+          to: "program_access"
+          isOneToOne: false
+          isSetofReturn: true
+        }
+      }
       has_role: {
         Args: {
           _role: Database["public"]["Enums"]["app_role"]
@@ -869,6 +1388,20 @@ export type Database = {
         Returns: boolean
       }
       is_plan_reviewer: { Args: never; Returns: boolean }
+      lock_student: { Args: { p_user_id: string }; Returns: undefined }
+      my_data_export: { Args: never; Returns: Json }
+      my_program_status: { Args: never; Returns: Json }
+      par_q_state: { Args: { p_user_id: string }; Returns: string }
+      program_access_is_open: {
+        Args: { p_access_id: string }
+        Returns: boolean
+      }
+      program_gate: { Args: { p_user_id: string }; Returns: string }
+      program_generation_check: { Args: { p_user_id: string }; Returns: Json }
+      record_plan_approval: {
+        Args: { p_kind: string; p_plan_id: string }
+        Returns: undefined
+      }
       replace_active_plan: {
         Args: {
           p_description?: string
@@ -881,6 +1414,25 @@ export type Database = {
         }
         Returns: Json
       }
+      request_block2_review: {
+        Args: { p_notes?: string; p_plan_id: string }
+        Returns: Json
+      }
+      request_data_deletion: { Args: never; Returns: Json }
+      require_trainer: { Args: never; Returns: undefined }
+      save_program_draft: {
+        Args: {
+          p_input: Json
+          p_model: string
+          p_plan: Json
+          p_rules_version: string
+          p_user_id: string
+        }
+        Returns: Json
+      }
+      uses_program: { Args: { p_user_id: string }; Returns: boolean }
+      withdraw_service_consent: { Args: never; Returns: undefined }
+      without_weeks_5_to_8: { Args: { p_plan_data: Json }; Returns: Json }
     }
     Enums: {
       app_role: "admin" | "moderator" | "user"
