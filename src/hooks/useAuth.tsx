@@ -56,6 +56,10 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
         emailRedirectTo: `${window.location.origin}/dashboard`,
       },
     });
+    // Se o e-mail já tem conta confirmada, o servidor não dá erro nem manda link: devolve um usuário sem identidades.
+    if (!error && !data.session && data.user?.identities?.length === 0) {
+      return { error: normalizeAuthError(new Error('User already registered')), needsConfirmation: false };
+    }
     return { error: error ? normalizeAuthError(error) : null, needsConfirmation: !error && !data.session };
   };
 

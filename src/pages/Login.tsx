@@ -127,6 +127,9 @@ export default function Login() {
           <p className="text-muted-foreground">
             Abra o link que enviamos para <strong className="text-foreground">{email}</strong> e depois entre na sua conta.
           </p>
+          <p className="text-sm text-muted-foreground break-words">
+            O e-mail chega em inglês, com o assunto "Confirm your signup", enviado por no-reply@auth.lovable.cloud. Se não encontrar, olhe também no spam.
+          </p>
           <Button
             variant="outline"
             className="w-full"
