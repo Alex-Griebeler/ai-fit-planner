@@ -125,7 +125,7 @@ export function SubscriptionSection() {
               <Button 
                 variant="outline"
                 className="w-full border-primary/30 text-primary hover:bg-primary/10"
-                onClick={() => window.open('mailto:suporte@evolve.app?subject=Suporte%20Premium', '_blank')}
+                onClick={() => window.open('mailto:alex@fabrikbrasil.com?subject=Suporte%20Premium', '_blank')}
               >
                 <Headphones className="w-4 h-4 mr-2" />
                 Suporte Prioritário

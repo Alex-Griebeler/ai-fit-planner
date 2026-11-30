@@ -2,6 +2,7 @@ import { ReactNode } from 'react';
 import { motion } from 'framer-motion';
 import { Lock, Crown, Sparkles } from 'lucide-react';
 import { Button } from '@/components/ui/button';
+import { useProgramStatus } from '@/hooks/useProgramStatus';
 import { useSubscription } from '@/hooks/useSubscription';
 
 interface PremiumGateProps {
@@ -16,8 +17,14 @@ export function PremiumGate({
   showPreview = false 
 }: PremiumGateProps) {
   const { isPremium, isLoading, createCheckout } = useSubscription();
+  const { usesProgram, isLoading: programLoading } = useProgramStatus();
 
-  if (isLoading) {
+  // quem comprou o treino já tem tudo incluído
+  if (usesProgram) {
+    return <>{children}</>;
+  }
+
+  if (isLoading || programLoading) {
     return (
       <div className="flex items-center justify-center p-8">
         <div className="animate-spin rounded-full h-8 w-8 border-b-2 border-primary" />

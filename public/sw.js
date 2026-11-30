@@ -18,7 +18,7 @@ self.addEventListener('push', (event) => {
   console.log('[SW] Push received:', event);
 
   let data = {
-    title: 'Evolve Fitness',
+    title: 'Treino de Hipertrofia em 8 Semanas',
     body: 'Você tem uma notificação!',
     icon: '/favicon.ico',
     badge: '/favicon.ico',

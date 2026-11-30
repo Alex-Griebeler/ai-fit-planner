@@ -1,10 +1,11 @@
 import { motion } from 'framer-motion';
-import { useNavigate } from 'react-router-dom';
+import { Navigate, useNavigate } from 'react-router-dom';
 import { ArrowLeft, Check, Crown, Sparkles, Zap, BarChart3, History, HeadphonesIcon } from 'lucide-react';
 import { Button } from '@/components/ui/button';
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card';
 import { Badge } from '@/components/ui/badge';
 import { useSubscription } from '@/hooks/useSubscription';
+import { useProgramStatus } from '@/hooks/useProgramStatus';
 import { useAuth } from '@/hooks/useAuth';
 
 const freePlanFeatures = [
@@ -27,6 +28,7 @@ export default function Pricing() {
   const navigate = useNavigate();
   const { user } = useAuth();
   const { isPremium, isLoading, createCheckout } = useSubscription();
+  const { usesProgram } = useProgramStatus();
 
   const handleUpgrade = () => {
     if (!user) {
@@ -35,6 +37,9 @@ export default function Pricing() {
     }
     createCheckout();
   };
+
+  // quem comprou o treino não tem assinatura
+  if (usesProgram) return <Navigate to="/dashboard" replace />;
 
   return (
     <div className="min-h-screen bg-background">

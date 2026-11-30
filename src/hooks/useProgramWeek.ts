@@ -1,12 +1,23 @@
 import { useQuery } from '@tanstack/react-query';
 import { supabase } from '@/integrations/supabase/client';
-import { getProgramWeek, getWeekInstruction, getWeekPhase } from '@/lib/programWeek';
+import { getProgramWeek, getWeekInstruction, getWeekPhase, programWeekStart, type ProgramBlock } from '@/lib/programWeek';
 
-/** Semana atual do programa de 8 semanas para um plano, contada do primeiro treino feito nele. */
-export function useProgramWeek(planId: string | null | undefined, progressionPlan: unknown) {
+/** Parte do treino vendido (1 = semanas 1 a 4, 2 = semanas 5 a 8) e quando ela foi liberada. */
+export interface ProgramWeekBlock {
+  block?: ProgramBlock;
+  block_started_at?: string | null;
+}
+
+/**
+ * Semana atual do programa de 8 semanas para um plano.
+ * Treino vendido: conta da entrega de cada parte. Plano antigo: do primeiro treino feito nele.
+ */
+export function useProgramWeek(planId: string | null | undefined, progressionPlan: unknown, part?: ProgramWeekBlock | null) {
+  const block = part?.block;
+  const fromDelivery = !!(block && part?.block_started_at);
   const { data: firstSessionAt = null, isLoading } = useQuery({
     queryKey: ['program-week-start', planId],
-    enabled: !!planId,
+    enabled: !!planId && !fromDelivery,
     staleTime: 1000 * 60 * 5,
     queryFn: async () => {
       const { data, error } = await supabase
@@ -22,11 +33,12 @@ export function useProgramWeek(planId: string | null | undefined, progressionPla
     },
   });
 
-  const programWeek = getProgramWeek(firstSessionAt);
+  const programWeek = getProgramWeek(programWeekStart(part, firstSessionAt), new Date(), block);
   return {
     ...programWeek,
-    isLoading,
-    instruction: getWeekInstruction(progressionPlan, programWeek.week),
-    phase: getWeekPhase(progressionPlan, programWeek.week),
+    fromDelivery,
+    isLoading: fromDelivery ? false : isLoading,
+    instruction: getWeekInstruction(progressionPlan, programWeek.week, block),
+    phase: getWeekPhase(progressionPlan, programWeek.week, block),
   };
 }

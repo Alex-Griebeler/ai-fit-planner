@@ -81,13 +81,15 @@ export function useAvatarUpload() {
 
     try {
       // List and delete files in user's folder
-      const { data: files } = await supabase.storage
+      const { data: files, error: listError } = await supabase.storage
         .from('avatars')
         .list(user.id);
+      if (listError) throw listError;
 
       if (files && files.length > 0) {
         const filesToDelete = files.map(f => `${user.id}/${f.name}`);
-        await supabase.storage.from('avatars').remove(filesToDelete);
+        const { error: removeError } = await supabase.storage.from('avatars').remove(filesToDelete);
+        if (removeError) throw removeError;
       }
 
       // Update profile to remove avatar URL

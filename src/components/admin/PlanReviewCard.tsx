@@ -11,10 +11,21 @@ import type { Json } from '@/integrations/supabase/types';
 import type { WorkoutDay, WorkoutExercise, WorkoutPlanData } from '@/types/workout';
 import { isWorkoutPlanData } from '@/types/workout';
 import { toast } from 'sonner';
+import { formatDate, formatDateTime, parQStateLabel, programErrorMessage } from '@/lib/program';
+import { PlanHistory, PlanLoads } from './PlanReviewDetails';
 import { applyNameChange, finalizeExercise, findInCatalog, wasRenamed, type CatalogExercise } from '@/lib/planReviewEdit';
 
 interface ReviewItem {
   id: string;
+  user_id: string;
+  review_kind: 'legacy' | 'block_1' | 'block_2' | 'edit';
+  block: 1 | 2 | null;
+  block_valid_until: string | null;
+  block2_requested_at: string | null;
+  block2_notes: string | null;
+  access_open: boolean | null;
+  consent_ok: boolean;
+  parq_state: string | null;
   plan_name: string;
   description: string | null;
   weekly_frequency: number;
@@ -28,6 +39,10 @@ interface ReviewItem {
   onboarding: Record<string, unknown> | null;
   par_q: { any_yes?: boolean | null; submitted_at?: string | null } | null;
 }
+
+const BLOCK_LABEL: Record<1 | 2, string> = { 1: 'Semanas 1 a 4', 2: 'Semanas 5 a 8' };
+
+const isWaiting = (item: ReviewItem) => item.review_status === 'pending_review' || item.review_kind === 'block_2';
 
 const REVIEW_QUERY_KEY = ['admin-plans-for-review'];
 const CATALOG_LIST_ID = 'plan-review-exercise-catalog';
@@ -126,9 +141,13 @@ function PlanReviewItem({ item, catalog, catalogReady }: { item: ReviewItem; cat
   // Sem o catálogo carregado, uma troca de exercício perderia equipamento e grupo.
   const blockedByCatalog = hasRename && !catalogReady;
 
+  const isProgram = item.review_kind !== 'legacy';
+  const isBlock2 = item.review_kind === 'block_2';
+
   const approve = useMutation({
+    retry: false,
     mutationFn: async () => {
-      const { error } = await supabase.rpc('admin_approve_plan', {
+      const { error } = await supabase.rpc(isBlock2 ? 'admin_approve_block2' : 'admin_approve_plan', {
         p_plan_id: item.id,
         p_plan_data: changed && finalPlan ? (finalPlan as unknown as Json) : undefined,
         p_trainer_note: note.trim() || undefined,
@@ -136,10 +155,12 @@ function PlanReviewItem({ item, catalog, catalogReady }: { item: ReviewItem; cat
       if (error) throw error;
     },
     onSuccess: () => {
-      toast.success('Plano aprovado. A aluna já pode treinar.');
+      toast.success(isBlock2 ? 'Semanas 5 a 8 liberadas.' : 'Plano aprovado. A aluna já pode treinar.');
       queryClient.invalidateQueries({ queryKey: REVIEW_QUERY_KEY });
+      queryClient.invalidateQueries({ queryKey: ['admin-program-buyers'] });
+      queryClient.invalidateQueries({ queryKey: ['admin-plan-history', item.user_id] });
     },
-    onError: (err: Error) => toast.error(`Não foi possível aprovar: ${err.message}`),
+    onError: (err) => toast.error(`Não foi possível aprovar: ${programErrorMessage(err)}`),
   });
 
   const renameExercise = (wi: number, ei: number, newName: string) => {
@@ -180,7 +201,8 @@ function PlanReviewItem({ item, catalog, catalogReady }: { item: ReviewItem; cat
   };
 
   const age = ageFrom(item.student);
-  const pending = item.review_status === 'pending_review';
+  const pending = isWaiting(item);
+  const programReady = !isProgram || (item.access_open === true && item.consent_ok && item.parq_state === 'ok');
 
   return (
     <div className="rounded-lg border border-border">
@@ -196,6 +218,7 @@ function PlanReviewItem({ item, catalog, catalogReady }: { item: ReviewItem; cat
             {age !== null && <span className="text-muted-foreground font-normal"> · {age} anos</span>}
           </p>
           <p className="text-xs text-muted-foreground">
+            {isProgram && `${isBlock2 ? 'Ajuste da semana 4' : BLOCK_LABEL[item.block ?? 1]} · `}
             {item.plan_name} · {item.weekly_frequency}x/semana · {item.session_duration} · gerado em{' '}
             {new Date(item.created_at).toLocaleString('pt-BR', { dateStyle: 'short', timeStyle: 'short' })}
           </p>
@@ -221,14 +244,35 @@ function PlanReviewItem({ item, catalog, catalogReady }: { item: ReviewItem; cat
             </p>
             <p>
               <span className="text-muted-foreground">PAR-Q:</span>{' '}
+              {isProgram && `${parQStateLabel(item.parq_state)} · `}
               {item.par_q ? (item.par_q.any_yes ? 'respondeu "sim" em alguma pergunta' : 'tudo "não"') : 'não respondido'}
             </p>
+            {isProgram && (
+              <>
+                <p>
+                  <span className="text-muted-foreground">Compra:</span> {item.access_open ? 'liberada' : 'encerrada ou cancelada'} ·{' '}
+                  <span className="text-muted-foreground">Termo:</span> {item.consent_ok ? 'aceito' : 'falta aceitar'}
+                </p>
+                {item.block_valid_until && (
+                  <p><span className="text-muted-foreground">Válido até:</span> {formatDate(item.block_valid_until)}</p>
+                )}
+              </>
+            )}
             {ONBOARDING_FIELDS.map(([key, label]) => (
               <p key={key}>
                 <span className="text-muted-foreground">{label}:</span> {show(item.onboarding?.[key])}
               </p>
             ))}
           </div>
+
+          {item.block2_requested_at && (
+            <div className="rounded-lg bg-muted/40 p-3 text-sm space-y-1">
+              <p className="font-medium">Pedido da semana 4 · {formatDateTime(item.block2_requested_at)}</p>
+              <p className="whitespace-pre-wrap">{item.block2_notes || 'Sem observações.'}</p>
+            </div>
+          )}
+          {isProgram && item.block !== null && <PlanLoads planId={item.id} />}
+          <PlanHistory userId={item.user_id} />
 
           {!draft ? (
             <p className="text-sm text-destructive flex items-center gap-2">
@@ -321,15 +365,20 @@ function PlanReviewItem({ item, catalog, catalogReady }: { item: ReviewItem; cat
               O catálogo de exercícios não carregou. Recarregue a página antes de salvar uma troca de exercício.
             </p>
           )}
+          {!programReady && (
+            <p className="text-sm text-destructive">Só dá para aprovar com a compra liberada, o termo aceito e a triagem em dia.</p>
+          )}
           {hasEmptyName && <p className="text-sm text-destructive">Há exercício sem nome.</p>}
 
           <Button
             className="w-full"
             onClick={() => approve.mutate()}
-            disabled={approve.isPending || !draft || blockedByCatalog || hasEmptyName}
+            disabled={approve.isPending || !draft || blockedByCatalog || hasEmptyName || !programReady}
           >
             {approve.isPending && <Loader2 className="w-4 h-4 mr-2 animate-spin" />}
-            {pending ? (changed ? 'Aprovar com as mudanças e liberar' : 'Aprovar e liberar') : 'Salvar mudanças'}
+            {isBlock2
+              ? (changed ? 'Aprovar com as mudanças e liberar as semanas 5 a 8' : 'Aprovar e liberar as semanas 5 a 8')
+              : pending ? (changed ? 'Aprovar com as mudanças e liberar' : 'Aprovar e liberar') : 'Salvar mudanças'}
           </Button>
         </div>
       )}
@@ -364,7 +413,7 @@ export function PlanReviewCard() {
   const catalog = catalogQuery.data ?? [];
 
   const items = data ?? [];
-  const pendingCount = items.filter((i) => i.review_status === 'pending_review').length;
+  const pendingCount = items.filter(isWaiting).length;
 
   return (
     <Card>
@@ -376,7 +425,7 @@ export function PlanReviewCard() {
             {pendingCount > 0 && <Badge>{pendingCount}</Badge>}
           </CardTitle>
           <Button variant="ghost" size="sm" onClick={() => setShowReviewed((v) => !v)}>
-            {showReviewed ? 'Só pendentes' : 'Ver aprovados (30 dias)'}
+            {showReviewed ? 'Só pendentes' : 'Ver aprovados'}
           </Button>
         </div>
       </CardHeader>

@@ -9,6 +9,7 @@ import { useAuth } from '@/hooks/useAuth';
 import { usePasswordValidation } from '@/hooks/usePasswordValidation';
 import { PasswordStrengthIndicator } from '@/components/PasswordStrengthIndicator';
 import { TermsCheckbox } from '@/components/TermsCheckbox';
+import { PROGRAM_NAME, TRAINER_NAME } from '@/lib/program';
 import { toast } from 'sonner';
 import { useHapticFeedback } from '@/hooks/useHapticFeedback';
 
@@ -29,6 +30,7 @@ export default function Login() {
   const [loading, setLoading] = useState(false);
   const [resetSent, setResetSent] = useState(false);
   const [acceptedTerms, setAcceptedTerms] = useState(false);
+  const [confirmationSent, setConfirmationSent] = useState(false);
   const [termsError, setTermsError] = useState(false);
   
   // Sync isLogin state with URL changes
@@ -50,15 +52,15 @@ export default function Login() {
     // Validate terms acceptance for signup
     if (!isLogin && !acceptedTerms) {
       setTermsError(true);
-      toast.error('Você precisa aceitar os Termos de Uso e a Política de Privacidade', { duration: 4000 });
+      toast.error('Marque que você leu a Política de Privacidade', { duration: 4000 });
       return;
     }
     
     setLoading(true);
 
     try {
-      const { error } = isLogin 
-        ? await signIn(email, password)
+      const { error, needsConfirmation } = isLogin
+        ? { ...(await signIn(email, password)), needsConfirmation: false }
         : await signUp(email, password);
 
       if (error) {
@@ -72,6 +74,8 @@ export default function Login() {
           errorMessage = 'Confirme seu email antes de fazer login.';
         }
         toast.error(errorMessage, { duration: 4000 });
+      } else if (needsConfirmation) {
+        setConfirmationSent(true);
       } else {
         if (!isLogin) {
           haptic.notification('success');
@@ -114,6 +118,31 @@ export default function Login() {
     }
     // OAuth will redirect, so we don't need to handle success here
   };
+
+  if (confirmationSent) {
+    return (
+      <div className="min-h-screen bg-background flex items-center justify-center px-4">
+        <div className="w-full max-w-sm space-y-4 text-center">
+          <h1 className="text-2xl font-display font-bold">Confirme o seu e-mail</h1>
+          <p className="text-muted-foreground">
+            Abra o link que enviamos para <strong className="text-foreground">{email}</strong> e depois entre na sua conta.
+          </p>
+          <Button
+            variant="outline"
+            className="w-full"
+            onClick={() => {
+              setConfirmationSent(false);
+              setIsLogin(true);
+              setPassword('');
+              setConfirmPassword('');
+            }}
+          >
+            Entrar
+          </Button>
+        </div>
+      </div>
+    );
+  }
 
   // Forgot password view
   if (isForgotPassword) {
@@ -219,9 +248,9 @@ export default function Login() {
             >
               <Dumbbell className="w-8 h-8 text-primary-foreground" />
             </motion.div>
-            <h1 className="text-2xl font-display font-bold">AI Trainer</h1>
+            <h1 className="text-2xl font-display font-bold">{PROGRAM_NAME}</h1>
             <p className="text-muted-foreground mt-2">
-              Treinos personalizados por IA
+              {isLogin ? TRAINER_NAME : 'Use o mesmo e-mail da compra.'}
             </p>
           </div>
 

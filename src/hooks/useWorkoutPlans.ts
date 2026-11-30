@@ -47,6 +47,13 @@ export interface WorkoutPlan {
   review_status?: 'pending_review' | 'approved' | null;
   reviewed_at?: string | null;
   trainer_note?: string | null;
+  /** Só no treino vendido: compra, parte em uso, validade e quem aprovou. */
+  access_id?: string | null;
+  block?: 1 | 2 | null;
+  block_started_at?: string | null;
+  block_valid_until?: string | null;
+  approved_by_name?: string | null;
+  approved_by_cref?: string | null;
 }
 
 export interface CreateWorkoutPlanInput {

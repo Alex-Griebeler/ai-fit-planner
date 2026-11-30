@@ -1,6 +1,7 @@
 import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query';
 import { supabase } from '@/integrations/supabase/client';
 import { useAuth } from './useAuth';
+import { programStatusKey, useProgramStatus } from './useProgramStatus';
 import {
   PAR_Q_VERSION,
   PAR_Q_EXPIRATION_DAYS,
@@ -50,6 +51,7 @@ const FAIL_SAFE_STATUS: ParQStatus = {
 
 export function useParQStatus() {
   const { user } = useAuth();
+  const program = useProgramStatus();
 
   const query = useQuery({
     queryKey: ['par-q-status', user?.id],
@@ -61,6 +63,7 @@ export function useParQStatus() {
         .select('*')
         .eq('user_id', user.id)
         .order('submitted_at', { ascending: false })
+        .order('seq', { ascending: false })
         .limit(1)
         .maybeSingle();
 
@@ -75,9 +78,19 @@ export function useParQStatus() {
     retry: false,
   });
 
+  const own = query.data ?? FAIL_SAFE_STATUS;
+  // Treino vendido: quem decide é o servidor, que também conta a liberação médica.
+  const status: ParQStatus = program.usesProgram
+    ? {
+        requiresAnswers: program.status?.code === 'TRIAGEM_PENDENTE',
+        blocked: program.status?.code === 'TRIAGEM_BLOQUEADA',
+        lastSubmittedAt: own.lastSubmittedAt,
+      }
+    : own;
+
   return {
-    status: query.data ?? FAIL_SAFE_STATUS,
-    isLoading: query.isLoading,
+    status,
+    isLoading: query.isLoading || program.isLoading,
     error: query.error,
   };
 }
@@ -106,7 +119,7 @@ export function useSubmitParQ() {
       if (error) throw error;
       return data as ParQResponseRow;
     },
-    onSuccess: (row) => {
+    onSuccess: async (row) => {
       // Seed the cache with the fresh status synchronously so a navigation
       // immediately after submit does not read stale data and bounce the
       // user back to the questionnaire.
@@ -114,6 +127,7 @@ export function useSubmitParQ() {
         ['par-q-status', user?.id],
         computeStatus(row),
       );
+      await queryClient.refetchQueries({ queryKey: programStatusKey(user?.id) });
     },
   });
 }

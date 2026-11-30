@@ -1,12 +1,15 @@
 import { Navigate, useLocation } from 'react-router-dom';
 import { useAuth } from '@/hooks/useAuth';
 import { Loader2 } from 'lucide-react';
+import { ProgramGate } from '@/components/program/ProgramGate';
 
 interface ProtectedRouteProps {
   children: React.ReactNode;
+  /** false só em "Meus dados", que abre mesmo com o acesso fechado */
+  checkProgram?: boolean;
 }
 
-export function ProtectedRoute({ children }: ProtectedRouteProps) {
+export function ProtectedRoute({ children, checkProgram = true }: ProtectedRouteProps) {
   const { session, loading } = useAuth();
   const location = useLocation();
 
@@ -23,5 +26,5 @@ export function ProtectedRoute({ children }: ProtectedRouteProps) {
     return <Navigate to="/login" state={{ from: location }} replace />;
   }
 
-  return <>{children}</>;
+  return checkProgram ? <ProgramGate>{children}</ProgramGate> : <>{children}</>;
 }

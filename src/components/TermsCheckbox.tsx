@@ -32,16 +32,7 @@ export function TermsCheckbox({ accepted, onAcceptChange, error = false, disable
           error ? "text-destructive" : "text-muted-foreground"
         )}
       >
-        Li e aceito os{' '}
-        <Link 
-          to="/termos" 
-          target="_blank"
-          className="text-primary hover:underline font-medium"
-          onClick={(e) => e.stopPropagation()}
-        >
-          Termos de Uso
-        </Link>
-        {' '}e a{' '}
+        Li a{' '}
         <Link 
           to="/privacidade" 
           target="_blank"

@@ -31,6 +31,7 @@ const AdminDashboard = lazy(() => import('./pages/AdminDashboard'));
 const TermsOfUse = lazy(() => import('./pages/TermsOfUse'));
 const PrivacyPolicy = lazy(() => import('./pages/PrivacyPolicy'));
 const ParQ = lazy(() => import('./pages/ParQ'));
+const MyData = lazy(() => import('./pages/MyData'));
 
 const queryClient = new QueryClient({
   defaultOptions: {
@@ -138,7 +139,14 @@ const App = () => (
                     }
                   />
                   {/* /workout-preview route removed - users now go directly to /workout */}
-                  <Route path="/pricing" element={<Pricing />} />
+                  <Route
+                    path="/pricing"
+                    element={
+                      <ProtectedRoute>
+                        <Pricing />
+                      </ProtectedRoute>
+                    }
+                  />
                   <Route
                     path="/progress"
                     element={
@@ -184,6 +192,14 @@ const App = () => (
                     element={
                       <ProtectedRoute>
                         <ParQ />
+                      </ProtectedRoute>
+                    }
+                  />
+                  <Route
+                    path="/meus-dados"
+                    element={
+                      <ProtectedRoute checkProgram={false}>
+                        <MyData />
                       </ProtectedRoute>
                     }
                   />

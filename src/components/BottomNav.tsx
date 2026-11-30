@@ -4,6 +4,8 @@ import { Home, Dumbbell, Trophy, TrendingUp, Settings } from 'lucide-react';
 import { useIsMobile } from '@/hooks/use-mobile';
 import { cn } from '@/lib/utils';
 
+import { useProgramStatus } from '@/hooks/useProgramStatus';
+
 const navItems = [
   { path: '/dashboard', icon: Home, label: 'Início' },
   { path: '/result', icon: Dumbbell, label: 'Treino' },
@@ -16,13 +18,15 @@ export function BottomNav() {
   const location = useLocation();
   const navigate = useNavigate();
   const isMobile = useIsMobile();
+  const { status } = useProgramStatus();
 
   // Ocultar em desktop ou rotas de fluxo linear
-  const hiddenRoutes = ['/', '/login', '/reset-password', '/onboarding', '/pricing', '/workout-complete', '/par-q', '/admin'];
+  const hiddenRoutes = ['/', '/login', '/reset-password', '/onboarding', '/pricing', '/workout-complete', '/par-q', '/admin', '/meus-dados'];
   const isWorkoutFlow = location.pathname === '/workout';
   const shouldHide = !isMobile || hiddenRoutes.includes(location.pathname) || isWorkoutFlow;
   
-  if (shouldHide) return null;
+  // sem compra liberada, aceite e triagem, o menu não aparece
+  if (shouldHide || !status || status.code) return null;
 
   return (
     <nav 

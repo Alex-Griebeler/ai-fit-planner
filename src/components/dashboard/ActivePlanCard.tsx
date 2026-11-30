@@ -8,6 +8,7 @@ import { format } from 'date-fns';
 import { ptBR } from 'date-fns/locale';
 import { useNavigate } from 'react-router-dom';
 import { ProgramWeekBanner } from '@/components/ProgramWeekBanner';
+import { ProgramPlanInfo } from '@/components/program/ProgramPlanInfo';
 import { PlanUnderReview } from '@/components/PlanUnderReview';
 import { isPlanPendingReview } from '@/lib/planReview';
 
@@ -143,7 +144,8 @@ export function ActivePlanCard({ plan, isLoading }: ActivePlanCardProps) {
         </div>
       </CardHeader>
       <CardContent className="space-y-4">
-        <ProgramWeekBanner planId={plan.id} progressionPlan={planData?.progressionPlan} />
+        <ProgramWeekBanner planId={plan.id} progressionPlan={planData?.progressionPlan} part={plan} />
+        <ProgramPlanInfo plan={plan} />
         {plan.trainer_note && (
           <div className="rounded-lg border border-primary/20 bg-primary/5 p-3">
             <p className="text-xs font-medium text-primary mb-1">Recado do seu treinador</p>

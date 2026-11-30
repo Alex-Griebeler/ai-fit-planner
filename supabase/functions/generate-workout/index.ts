@@ -1,6 +1,7 @@
 import { serve } from "https://deno.land/std@0.168.0/http/server.ts";
 import { createClient } from "https://esm.sh/@supabase/supabase-js@2";
 import { z } from "https://deno.land/x/zod@v3.22.4/mod.ts";
+import { PROGRAM_RULES_VERSION, programInputRecord, programMessage } from "./program.ts";
 import {
   ALEX_MAX_ATTEMPTS,
   ALEX_PROGRESSION_RULES,
@@ -210,29 +211,6 @@ function sanitizeForPrompt(text: string, maxLength: number = 500): string {
     .replace(/\n{3,}/g, "\n\n")
     .trim()
     .slice(0, maxLength);
-}
-
-// Sanitize name for prompt - stricter validation for names
-function sanitizeName(text: string): string {
-  if (!text) return "";
-  // Remove common prompt injection patterns
-  const sanitized = text
-    .replace(/ignore\s*(all\s*)?(previous|above|prior)\s*(instructions?)?/gi, "")
-    .replace(/system\s*:/gi, "")
-    .replace(/assistant\s*:/gi, "")
-    .replace(/user\s*:/gi, "")
-    .replace(/\[.*?\]/g, "") // Remove bracketed instructions
-    .replace(/\{.*?\}/g, "") // Remove JSON-like patterns
-    .replace(/\n/g, " ") // Remove newlines
-    .trim()
-    .slice(0, 50);
-  
-  // If the result looks suspicious (too short after sanitization), use generic
-  if (sanitized.length < 2) {
-    return "Usuário";
-  }
-  
-  return sanitized;
 }
 
 // ═══════════════════════════════════════════════════════════════════════════════
@@ -3456,6 +3434,24 @@ serve(async (req) => {
     const userId = user.id;
     console.log("Authenticated user:", userId);
 
+    // === COMPRA, ACEITE E TRIAGEM (contas novas e compras liberadas) ===
+    const { data: programCheck, error: programCheckError } = await supabase
+      .rpc("program_generation_check", { p_user_id: userId });
+    if (programCheckError || !programCheck) {
+      console.error("Program check error:", programCheckError?.message);
+      return new Response(
+        JSON.stringify({ error: programMessage(null) }),
+        { status: 500, headers: { ...corsHeaders, "Content-Type": "application/json" } }
+      );
+    }
+    if (programCheck.allowed !== true) {
+      return new Response(
+        JSON.stringify({ code: programCheck.code, error: programMessage(programCheck.code) }),
+        { status: 403, headers: { ...corsHeaders, "Content-Type": "application/json" } }
+      );
+    }
+    const usesProgram = programCheck.uses_program === true;
+
     // === RATE LIMITING ===
     const { data: rateLimitData, error: rateLimitError } = await supabase
       .rpc('check_rate_limit', {
@@ -3596,7 +3592,8 @@ serve(async (req) => {
         .limit(100);
 
       // 3. Build Learning Context V2 if we have data
-      if (recentSessions && recentSessions.length > 0) {
+      // Treino vendido: não usa o histórico nem o ajuste automático. Quem ajusta é o treinador.
+      if (!usesProgram && recentSessions && recentSessions.length > 0) {
         learningContextV2 = buildLearningContextV2(recentSessions, loadHistory || [], plannedFrequency);
         learningContext = learningContextV2.promptContext;
         
@@ -3984,6 +3981,28 @@ serve(async (req) => {
     workoutPlan.weeklyVolume = { ...calculatedVolume, ...alexBest.alex.volume.direct };
 
     console.log("Successfully generated workout plan for user:", userId);
+
+    // Treino vendido: o rascunho é gravado aqui e só o treinador o vê antes da aprovação.
+    if (usesProgram) {
+      const { data: savedPlan, error: saveError } = await supabase.rpc("save_program_draft", {
+        p_user_id: userId,
+        p_plan: workoutPlan,
+        p_input: programInputRecord(validatedData),
+        p_rules_version: PROGRAM_RULES_VERSION,
+        p_model: alexModel,
+      });
+      if (saveError || !savedPlan) {
+        console.error("Program draft save error:", saveError?.message);
+        return new Response(
+          JSON.stringify({ error: programMessage(saveError?.message) }),
+          { status: 500, headers: { ...corsHeaders, "Content-Type": "application/json" } }
+        );
+      }
+      return new Response(
+        JSON.stringify({ savedPlan }),
+        { headers: { ...corsHeaders, "Content-Type": "application/json" } }
+      );
+    }
 
     return new Response(
       JSON.stringify({ 
@@ -4628,7 +4647,6 @@ ${periodizationConfig.progressionRules.map((rule, i) => `${i + 1}. ${rule}`).joi
 ═══════════════════════════════════════════════════════════════════════════════
 
 ## IDENTIFICAÇÃO
-- Nome: ${sanitizeName(userData.name) || "Usuário"}
 - Gênero: ${getGenderLabel(userData.gender)}
 - Idade: ${userData.age || 30} anos
 - Altura: ${userData.height || 170} cm

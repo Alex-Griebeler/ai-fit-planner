@@ -1,11 +1,13 @@
 import { useState } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { motion } from 'framer-motion';
-import { User, Dumbbell, Heart, Moon, CreditCard, Shield, Bell, Palette } from 'lucide-react';
+import { User, Dumbbell, Heart, Moon, CreditCard, FileText, Shield, Bell, Palette } from 'lucide-react';
 import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs';
 import { Button } from '@/components/ui/button';
 import { useProfile } from '@/hooks/useProfile';
 import { useOnboardingData } from '@/hooks/useOnboardingData';
+import { useProgramStatus } from '@/hooks/useProgramStatus';
+import { MyDataPanel } from '@/components/program/MyDataPanel';
 import { useAdmin } from '@/hooks/useAdmin';
 import { ProfileSection, TrainingSection, HealthSection, WellbeingSection, SubscriptionSection, NotificationSection, ThemeSection } from '@/components/settings';
 import { LoadingScreen } from '@/components/shared';
@@ -15,6 +17,7 @@ export default function Settings() {
   const { profile, isLoading: profileLoading, updateProfile, isUpdating } = useProfile();
   const { onboardingData, isLoading: onboardingLoading, updateOnboardingData, isSaving } = useOnboardingData();
   const { isAdmin } = useAdmin();
+  const { usesProgram } = useProgramStatus();
   const [activeTab, setActiveTab] = useState('profile');
 
   const isLoading = profileLoading || onboardingLoading;
@@ -56,7 +59,7 @@ export default function Settings() {
           transition={{ duration: 0.3 }}
         >
           <Tabs value={activeTab} onValueChange={setActiveTab} className="w-full">
-            <TabsList className="grid w-full grid-cols-7 mb-6">
+            <TabsList className={`grid w-full mb-6 ${usesProgram ? 'grid-cols-7' : 'grid-cols-8'}`}>
               <TabsTrigger value="profile" className="flex items-center gap-2">
                 <User className="w-4 h-4" />
                 <span className="hidden sm:inline">Perfil</span>
@@ -81,10 +84,16 @@ export default function Settings() {
                 <Palette className="w-4 h-4" />
                 <span className="hidden sm:inline">Aparência</span>
               </TabsTrigger>
-              <TabsTrigger value="subscription" className="flex items-center gap-2">
-                <CreditCard className="w-4 h-4" />
-                <span className="hidden sm:inline">Assinatura</span>
+              <TabsTrigger value="data" className="flex items-center gap-2" aria-label="Meus dados">
+                <FileText className="w-4 h-4" />
+                <span className="hidden sm:inline">Meus dados</span>
               </TabsTrigger>
+              {!usesProgram && (
+                <TabsTrigger value="subscription" className="flex items-center gap-2">
+                  <CreditCard className="w-4 h-4" />
+                  <span className="hidden sm:inline">Assinatura</span>
+                </TabsTrigger>
+              )}
             </TabsList>
 
             <TabsContent value="profile">
@@ -127,9 +136,15 @@ export default function Settings() {
               <ThemeSection />
             </TabsContent>
 
-            <TabsContent value="subscription">
-              <SubscriptionSection />
+            <TabsContent value="data">
+              <MyDataPanel />
             </TabsContent>
+
+            {!usesProgram && (
+              <TabsContent value="subscription">
+                <SubscriptionSection />
+              </TabsContent>
+            )}
           </Tabs>
         </motion.div>
       </main>

@@ -1,6 +1,7 @@
 import { ProgramWeekBanner } from '@/components/ProgramWeekBanner';
 import { useProgramWeek } from '@/hooks/useProgramWeek';
 import { getWeekReserve } from '@/lib/programWeek';
+import { sessionBlockedMessage } from '@/lib/program';
 import { useState, useEffect, useMemo, useCallback, useRef } from 'react';
 import { useNavigate, useSearchParams, useLocation } from 'react-router-dom';
 import { motion, AnimatePresence } from 'framer-motion';
@@ -79,7 +80,7 @@ export default function WorkoutExecution() {
   }, [activePlan, dayParam]);
 
   const planProgression = (activePlan?.plan_data as { progressionPlan?: unknown } | null)?.progressionPlan;
-  const programWeek = useProgramWeek(activePlan?.id, planProgression);
+  const programWeek = useProgramWeek(activePlan?.id, planProgression, activePlan);
 
   const sessionKey = useMemo(() => {
     if (!activePlan?.id || !workout?.day) return null;
@@ -150,9 +151,12 @@ export default function WorkoutExecution() {
     })
       .catch((error) => {
         if (isCancelled) return;
-        const message = error instanceof Error ? error.message : String(error);
+        const message = error && typeof error === 'object' && 'message' in error ? String(error.message) : String(error);
+        const blocked = sessionBlockedMessage(message);
         console.error('[WorkoutExecution] Error starting session:', error);
-        if (message.includes('recently completed')) {
+        if (blocked) {
+          toast.error(blocked, { duration: 6000 });
+        } else if (message.includes('recently completed')) {
           toast.info('Sessão finalizada recentemente. Aguarde alguns segundos antes de iniciar outra.');
         } else {
           toast.error('Erro ao iniciar sessão de treino. Voltando ao dashboard.');
@@ -514,6 +518,7 @@ export default function WorkoutExecution() {
           <ProgramWeekBanner
             planId={activePlan?.id}
             progressionPlan={planProgression}
+            part={activePlan}
             compact
           />
         </div>
@@ -564,7 +569,7 @@ export default function WorkoutExecution() {
           {workout.exercises.map((exercise: WorkoutExercise, index: number) => (
             <ExerciseCard
               key={`${exercise.name}-${index}`}
-              exercise={{ ...exercise, intensity: getWeekReserve(planProgression, programWeek.week, exercise) ?? exercise.intensity }}
+              exercise={{ ...exercise, intensity: getWeekReserve(planProgression, programWeek.week, exercise, activePlan?.block) ?? exercise.intensity }}
               completedSets={completedSets[index] || 0}
               onSetComplete={(setNum) => handleSetComplete(index, setNum)}
               onSetUndo={(setNum) => handleSetUndo(index, setNum)}

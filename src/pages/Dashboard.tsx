@@ -1,6 +1,7 @@
 import { useNavigate } from 'react-router-dom';
 import { motion } from 'framer-motion';
 import { useAuth } from '@/hooks/useAuth';
+import { useProgramStatus } from '@/hooks/useProgramStatus';
 import { useProfile } from '@/hooks/useProfile';
 import { useWorkoutPlans } from '@/hooks/useWorkoutPlans';
 import { Button } from '@/components/ui/button';
@@ -34,6 +35,7 @@ import {
 export default function Dashboard() {
   const navigate = useNavigate();
   const { signOut } = useAuth();
+  const { status: programStatus } = useProgramStatus();
   const { profile, isLoading: profileLoading } = useProfile();
   const { 
     plans, 
@@ -89,7 +91,7 @@ export default function Dashboard() {
         <div className="container max-w-4xl mx-auto px-4 py-4 flex items-center justify-between">
           <h1 className="text-xl font-bold text-foreground">Dashboard</h1>
           <div className="flex items-center gap-2">
-          {activePlan && (
+          {activePlan && !programStatus?.plan_id && (
               <AlertDialog>
                 <AlertDialogTrigger asChild>
                   <Button variant="outline" size="sm" className="h-10 press-scale">
@@ -242,7 +244,7 @@ export default function Dashboard() {
           transition={{ duration: 0.3, delay: 0.4 }}
         >
           <WorkoutHistoryCard 
-            plans={plans} 
+            plans={plans.filter((plan) => !plan.access_id)}
             isLoading={plansLoading} 
             onDeletePlan={handleDeletePlan}
           />

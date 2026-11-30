@@ -9,6 +9,8 @@ import { Button } from '@/components/ui/button';
 import { supabase } from '@/integrations/supabase/client';
 import { useWorkoutPlans } from '@/hooks/useWorkoutPlans';
 import { useProfile } from '@/hooks/useProfile';
+import { useProgramStatus } from '@/hooks/useProgramStatus';
+import { ProgramPlanInfo } from '@/components/program/ProgramPlanInfo';
 import { useOnboardingData } from '@/hooks/useOnboardingData';
 import { useExerciseLoads } from '@/hooks/useExerciseLoads';
 import { useSubscription } from '@/hooks/useSubscription';
@@ -89,6 +91,7 @@ export default function Result() {
   const { onboardingData: savedOnboardingData, isLoading: isLoadingOnboarding } = useOnboardingData();
   const { createPlan, activePlan, isCreating, isLoading: isLoadingPlans, plans } = useWorkoutPlans();
   const { isPremium } = useSubscription();
+  const { status: programStatus, isLoading: isLoadingProgram } = useProgramStatus();
   
   // Workout schedule - for reordering workouts based on suggestion
   const { 
@@ -113,7 +116,7 @@ export default function Result() {
   const hasStartedGeneration = useRef(false);
   
   // Show loading only while fetching plans data initially
-  const isInitialLoading = isLoadingProfile || isLoadingOnboarding || isLoadingPlans;
+  const isInitialLoading = isLoadingProfile || isLoadingOnboarding || isLoadingPlans || isLoadingProgram;
 
   const [rateLimitResetAt, setRateLimitResetAt] = useState<Date | null>(null);
   const [isRateLimited, setIsRateLimited] = useState(false);
@@ -229,6 +232,15 @@ export default function Result() {
 
       // Handle function errors
       if (functionError) {
+        // Compra, termo, triagem ou limite: o servidor manda a explicação com um código.
+        const response = (functionError as { context?: unknown }).context;
+        if (response instanceof Response) {
+          const body = await response.clone().json().catch((): null => null);
+          if (body?.code && body?.error) {
+            queryClient.invalidateQueries({ queryKey: ['program-status'] });
+            throw new Error(body.error);
+          }
+        }
         throw new Error(functionError.message || 'Erro ao gerar plano de treino');
       }
 
@@ -238,6 +250,17 @@ export default function Result() {
           throw new Error('Créditos de IA esgotados');
         }
         throw new Error(responseData.error);
+      }
+
+      // Treino vendido: o servidor já gravou. O rascunho só aparece para o treinador.
+      if (responseData?.savedPlan?.id) {
+        sessionStorage.removeItem('onboardingData');
+        setSavedReviewStatus(responseData.savedPlan.review_status ?? 'pending_review');
+        setIsSaved(true);
+        queryClient.invalidateQueries({ queryKey: ['workout-plans'] });
+        queryClient.invalidateQueries({ queryKey: ['program-status'] });
+        toast.success('Respostas enviadas! O treinador vai revisar o seu treino.');
+        return;
       }
 
       if (responseData?.plan && isGeneratedPlan(responseData.plan)) {
@@ -287,7 +310,7 @@ export default function Result() {
     } finally {
       setLoading(false);
     }
-  }, [createPlan]);
+  }, [createPlan, queryClient]);
 
   const savePlanToDatabase = async () => {
     if (!plan) return;
@@ -327,13 +350,19 @@ export default function Result() {
 
   useEffect(() => {
     // Wait for all data to load before making decisions
-    if (isLoadingProfile || isLoadingOnboarding || isLoadingPlans) {
+    if (isLoadingProfile || isLoadingOnboarding || isLoadingPlans || isLoadingProgram) {
       return;
     }
 
     // Prevent duplicate generation attempts
     if (hasStartedGeneration.current && retryCount === 0) {
       return;
+    }
+
+    // Treino vendido já pedido ou entregue: não gera outro.
+    if (activePlan?.access_id) {
+      sessionStorage.removeItem('onboardingData');
+      if (isPlanPendingReview(activePlan)) return;
     }
 
     // PRIORITY 1: Check for pending onboarding data in sessionStorage (from onboarding flow)
@@ -472,7 +501,7 @@ export default function Result() {
     if (!savedOnboardingData) {
       navigate('/onboarding');
     }
-  }, [navigate, retryCount, activePlan, savedOnboardingData, profile, isLoadingProfile, isLoadingOnboarding, isLoadingPlans, plan, generatePlan]);
+  }, [navigate, retryCount, activePlan, savedOnboardingData, profile, isLoadingProfile, isLoadingOnboarding, isLoadingPlans, isLoadingProgram, plan, generatePlan]);
 
   const handleRetry = () => {
     if (data) {
@@ -657,6 +686,11 @@ export default function Result() {
       </div>
 
       <div className="container max-w-xl mx-auto px-6 pb-12">
+        {activePlan?.access_id && (
+          <div className="mb-6">
+            <ProgramPlanInfo plan={activePlan} />
+          </div>
+        )}
 
         {/* Workouts - Ultra-minimal Apple style with smart reordering */}
         <motion.div
@@ -1013,13 +1047,15 @@ export default function Result() {
           )}
           
           {/* Refazer questionário - centered link style */}
-          <button
-            onClick={() => navigate('/onboarding')}
-            className="w-full flex items-center justify-center gap-2 py-3 text-sm text-muted-foreground hover:text-foreground transition-colors"
-          >
-            <RefreshCw className="w-4 h-4" />
-            <span>Refazer questionário</span>
-          </button>
+          {!programStatus?.plan_id && (
+            <button
+              onClick={() => navigate('/onboarding')}
+              className="w-full flex items-center justify-center gap-2 py-3 text-sm text-muted-foreground hover:text-foreground transition-colors"
+            >
+              <RefreshCw className="w-4 h-4" />
+              <span>Refazer questionário</span>
+            </button>
+          )}
         </motion.div>
 
       </div>

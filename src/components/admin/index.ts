@@ -6,4 +6,6 @@ export { EngagementCard } from './EngagementCard';
 export { LearningContextCard } from './LearningContextCard';
 export { PremiumGrantCard } from './PremiumGrantCard';
 export { BetaPremiumCard } from './BetaPremiumCard';
+export { ProgramBuyersCard } from './ProgramBuyersCard';
+export { DataRequestsCard } from './DataRequestsCard';
 export { PlanReviewCard } from './PlanReviewCard';

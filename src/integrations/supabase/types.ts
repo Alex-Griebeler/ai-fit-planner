@@ -281,6 +281,7 @@ export type Database = {
           answers: Json
           any_yes: boolean
           id: string
+          seq: number
           submitted_at: string
           user_id: string
           version: number
@@ -289,6 +290,7 @@ export type Database = {
           answers?: Json
           any_yes?: boolean
           id?: string
+          seq?: never
           submitted_at?: string
           user_id: string
           version: number
@@ -297,6 +299,7 @@ export type Database = {
           answers?: Json
           any_yes?: boolean
           id?: string
+          seq?: never
           submitted_at?: string
           user_id?: string
           version?: number
@@ -516,6 +519,33 @@ export type Database = {
         }
         Relationships: []
       }
+      service_terms: {
+        Row: {
+          content_hash: string
+          effective_at: string
+          is_current: boolean
+          privacy_sections: Json
+          sections: Json
+          version: string
+        }
+        Insert: {
+          content_hash: string
+          effective_at: string
+          is_current: boolean
+          privacy_sections: Json
+          sections: Json
+          version: string
+        }
+        Update: {
+          content_hash?: string
+          effective_at?: string
+          is_current?: boolean
+          privacy_sections?: Json
+          sections?: Json
+          version?: string
+        }
+        Relationships: []
+      }
       subscriptions: {
         Row: {
           created_at: string
@@ -710,6 +740,12 @@ export type Database = {
       }
       workout_plans: {
         Row: {
+          access_id: string | null
+          approved_by_cref: string | null
+          approved_by_name: string | null
+          block: number | null
+          block_started_at: string | null
+          block_valid_until: string | null
           created_at: string
           description: string | null
           expires_at: string | null
@@ -730,6 +766,12 @@ export type Database = {
           weekly_frequency: number
         }
         Insert: {
+          access_id?: string | null
+          approved_by_cref?: string | null
+          approved_by_name?: string | null
+          block?: number | null
+          block_started_at?: string | null
+          block_valid_until?: string | null
           created_at?: string
           description?: string | null
           expires_at?: string | null
@@ -750,6 +792,12 @@ export type Database = {
           weekly_frequency: number
         }
         Update: {
+          access_id?: string | null
+          approved_by_cref?: string | null
+          approved_by_name?: string | null
+          block?: number | null
+          block_started_at?: string | null
+          block_valid_until?: string | null
           created_at?: string
           description?: string | null
           expires_at?: string | null
@@ -838,6 +886,70 @@ export type Database = {
       [_ in never]: never
     }
     Functions: {
+      accept_service_terms: {
+        Args: { p_accept_health_data: boolean; p_accept_service: boolean; p_version: string }
+        Returns: Json
+      }
+      admin_approve_block2: {
+        Args: { p_plan_data?: Json; p_plan_id: string; p_trainer_note?: string }
+        Returns: Json
+      }
+      admin_data_requests: {
+        Args: never
+        Returns: Json
+      }
+      admin_decide_clearance: {
+        Args: { p_decision: string; p_note?: string; p_par_q_id: string }
+        Returns: undefined
+      }
+      admin_delete_student: {
+        Args: { p_email: string; p_user_id: string }
+        Returns: undefined
+      }
+      admin_plan_history: {
+        Args: { p_user_id: string }
+        Returns: Json
+      }
+      admin_plan_loads: {
+        Args: { p_plan_id: string }
+        Returns: Json
+      }
+      admin_program_buyers: {
+        Args: never
+        Returns: Json
+      }
+      admin_purge_old_records: {
+        Args: never
+        Returns: number
+      }
+      admin_release_access: {
+        Args: { p_email: string; p_order_ref?: string }
+        Returns: Json
+      }
+      admin_revoke_access: {
+        Args: { p_access_id: string; p_reason: string }
+        Returns: undefined
+      }
+      my_data_export: {
+        Args: never
+        Returns: Json
+      }
+      my_program_status: {
+        Args: never
+        Returns: Json
+      }
+      request_block2_review: {
+        Args: { p_notes?: string; p_plan_id: string }
+        Returns: Json
+      }
+      request_data_deletion: {
+        Args: never
+        Returns: Json
+      }
+      withdraw_service_consent: {
+        Args: never
+        Returns: undefined
+      }
       admin_approve_plan: {
         Args: { p_plan_data?: Json; p_plan_id: string; p_trainer_note?: string }
         Returns: Json

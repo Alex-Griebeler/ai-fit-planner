@@ -7,6 +7,9 @@ import { toast } from 'sonner';
 import { PAR_Q_QUESTIONS, ParQAnswers } from '@/types/parQ';
 import { useParQStatus, useSubmitParQ } from '@/hooks/useParQStatus';
 import { useAuth } from '@/hooks/useAuth';
+import { useProgramStatus } from '@/hooks/useProgramStatus';
+import { ProgramScreen } from '@/components/program/ProgramScreen';
+import { CONTACT_EMAIL, contactLink, programErrorMessage } from '@/lib/program';
 import { useHapticFeedback } from '@/hooks/useHapticFeedback';
 
 type Answer = 'yes' | 'no' | undefined;
@@ -52,6 +55,7 @@ export default function ParQ() {
   const navigate = useNavigate();
   const { signOut, user } = useAuth();
   const { status, isLoading } = useParQStatus();
+  const { usesProgram, refetch, isFetching } = useProgramStatus();
   const submit = useSubmitParQ();
   const haptic = useHapticFeedback();
 
@@ -104,6 +108,10 @@ export default function ParQ() {
     );
   }
 
+  if (status.blocked && usesProgram) {
+    return <ClearanceView onRetry={() => refetch()} isFetching={isFetching} />;
+  }
+
   if (status.blocked) {
     return (
       <BlockedView
@@ -146,7 +154,7 @@ export default function ParQ() {
     } catch (error) {
       haptic.notification('error');
       console.error('[PAR-Q] submit failed:', error);
-      const message = error instanceof Error ? error.message : 'Erro desconhecido';
+      const message = programErrorMessage(error);
       toast.error(`Não foi possível salvar: ${message}`, { duration: 6000 });
     }
   };
@@ -298,6 +306,30 @@ export default function ParQ() {
   );
 }
 
+function ClearanceView({ onRetry, isFetching }: { onRetry: () => void; isFetching: boolean }) {
+  return (
+    <ProgramScreen title="Seu treino precisa de liberação médica">
+      <p className="text-muted-foreground">Pelas suas respostas, o treino só começa depois que um médico liberar.</p>
+      <div className="rounded-xl border border-border bg-card p-4 text-sm space-y-1">
+        <p className="font-semibold">Você escolhe:</p>
+        <p>1. Envia a liberação por e-mail e o Alex analisa.</p>
+        <p>2. Pede o valor de volta.</p>
+      </div>
+      <p className="text-sm text-muted-foreground">{CONTACT_EMAIL}</p>
+      <Button variant="gradient" className="w-full h-12" asChild>
+        <a href={contactLink('Liberação médica para o treino')}>Enviar a liberação por e-mail</a>
+      </Button>
+      <Button variant="outline" className="w-full h-12" asChild>
+        <a href={contactLink('Reembolso do treino')}>Pedir o reembolso</a>
+      </Button>
+      <Button variant="ghost" className="w-full" onClick={onRetry} disabled={isFetching}>
+        {isFetching && <Loader2 className="w-4 h-4 mr-2 animate-spin" />}
+        Conferir de novo
+      </Button>
+    </ProgramScreen>
+  );
+}
+
 function BlockedView({ onLogout }: { onLogout: () => Promise<void> }) {
   return (
     <div className="min-h-screen flex items-center justify-center bg-background px-4 py-8">
@@ -326,7 +358,7 @@ function BlockedView({ onLogout }: { onLogout: () => Promise<void> }) {
           <div className="flex items-start gap-2">
             <ShieldCheck className="w-4 h-4 text-primary mt-0.5 shrink-0" />
             <p className="text-muted-foreground leading-relaxed">
-              Após liberação, entre em contato com o suporte para reabilitar sua conta.
+              Após liberação, escreva para {CONTACT_EMAIL} para reabilitar sua conta.
             </p>
           </div>
         </div>
