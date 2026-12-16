@@ -708,13 +708,13 @@ export type Database = {
           email: string
           expires_at: string | null
           id: string
-          order_ref: string | null
+          order_ref: string
           records_deleted_at: string | null
           released_by: string | null
           revoke_reason: string | null
           revoked_at: string | null
           seq: number
-          user_id: string | null
+          user_id: string
         }
         ComputedFields: never
         Insert: {
@@ -723,13 +723,13 @@ export type Database = {
           email: string
           expires_at?: string | null
           id?: string
-          order_ref?: string | null
+          order_ref: string
           records_deleted_at?: string | null
           released_by?: string | null
           revoke_reason?: string | null
           revoked_at?: string | null
           seq?: never
-          user_id?: string | null
+          user_id: string
         }
         Update: {
           created_at?: string
@@ -737,13 +737,13 @@ export type Database = {
           email?: string
           expires_at?: string | null
           id?: string
-          order_ref?: string | null
+          order_ref?: string
           records_deleted_at?: string | null
           released_by?: string | null
           revoke_reason?: string | null
           revoked_at?: string | null
           seq?: never
-          user_id?: string | null
+          user_id?: string
         }
         Relationships: []
       }
@@ -1356,10 +1356,6 @@ export type Database = {
         Args: Record<PropertyKey, never>
         Returns: number
       }
-      admin_release_access: {
-        Args: { p_email: string; p_order_ref?: string }
-        Returns: Json
-      }
       admin_revoke_access: {
         Args: { p_access_id: string; p_reason: string }
         Returns: undefined
@@ -1411,13 +1407,13 @@ export type Database = {
           email: string
           expires_at: string | null
           id: string
-          order_ref: string | null
+          order_ref: string
           records_deleted_at: string | null
           released_by: string | null
           revoke_reason: string | null
           revoked_at: string | null
           seq: number
-          user_id: string | null
+          user_id: string
         }[]
         SetofOptions: {
           from: "*"
@@ -1447,6 +1443,19 @@ export type Database = {
       record_plan_approval: {
         Args: { p_kind: string; p_plan_id: string }
         Returns: undefined
+      }
+      release_find_account: {
+        Args: { p_email: string; p_order_ref: string }
+        Returns: Json
+      }
+      release_program_access: {
+        Args: {
+          p_email: string
+          p_order_ref: string
+          p_released_by: string
+          p_user_id: string
+        }
+        Returns: Json
       }
       replace_active_plan: {
         Args: {

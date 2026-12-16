@@ -15,6 +15,13 @@
       "when": 1796047945179,
       "tag": "0001_entrega_8_semanas",
       "breakpoints": true
+    },
+    {
+      "idx": 2,
+      "version": "7",
+      "when": 1797438213724,
+      "tag": "0002_conta_nasce_com_a_compra",
+      "breakpoints": true
     }
   ]
 }
