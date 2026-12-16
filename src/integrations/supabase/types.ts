@@ -1440,6 +1440,7 @@ export type Database = {
       }
       program_gate: { Args: { p_user_id: string }; Returns: string }
       program_generation_check: { Args: { p_user_id: string }; Returns: Json }
+      purge_old_records: { Args: Record<PropertyKey, never>; Returns: number }
       record_plan_approval: {
         Args: { p_kind: string; p_plan_id: string }
         Returns: undefined
