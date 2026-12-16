@@ -219,8 +219,8 @@ export function ProgramBuyersCard() {
   const release = useMutation({
     retry: false,
     mutationFn: async () => {
-      const { error } = await supabase.rpc('admin_release_access', {
-        p_email: email.trim(), p_order_ref: orderRef.trim() || undefined,
+      const { error } = await supabase.functions.invoke('admin-release-student', {
+        body: { email: email.trim(), order_ref: orderRef.trim() },
       });
       if (error) throw error;
     },
