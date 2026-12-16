@@ -4,7 +4,7 @@ import alexPhoto from '@/assets/alex-griebeler.webp';
 import { PROGRAM_NAME, SALES_PAGE, TRAINER_NAME } from '@/lib/program';
 
 const steps = [
-  { title: 'Você cria a sua conta', text: 'Use o mesmo e-mail da compra.' },
+  { title: 'Você cria a sua senha', text: 'Depois que a sua compra for liberada, toque em "Primeiro acesso" e use o e-mail da compra.' },
   { title: 'Você responde o questionário', text: 'Conta os seus dias, o tempo, o objetivo e o que te incomoda, e responde uma triagem de saúde.' },
   { title: 'Eu aprovo o seu plano', text: 'Em até 48 horas depois do questionário completo e da triagem de saúde aprovada, o seu treino aparece liberado no celular.' },
 ];
@@ -49,10 +49,10 @@ export default function Index() {
             </div>
             <div className="flex flex-col sm:flex-row gap-3">
               <Button variant="gradient" size="lg" className="h-14 sm:min-w-[200px]" asChild>
-                <Link to="/login?mode=signup">Criar minha conta</Link>
+                <Link to="/login?mode=primeiro-acesso">Primeiro acesso</Link>
               </Button>
               <Button variant="outline" size="lg" className="h-14 sm:min-w-[200px]" asChild>
-                <Link to="/login">Já tenho conta</Link>
+                <Link to="/login">Já tenho senha</Link>
               </Button>
             </div>
           </div>

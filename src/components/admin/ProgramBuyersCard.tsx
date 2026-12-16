@@ -19,7 +19,7 @@ import { PAR_Q_QUESTIONS } from '@/types/parQ';
 interface Buyer {
   access_id: string;
   email: string;
-  order_ref: string | null;
+  order_ref: string;
   created_at: string;
   delivered_at: string | null;
   expires_at: string | null;
@@ -87,7 +87,7 @@ function BuyerRow({ buyer }: { buyer: Buyer }) {
     onError,
   });
 
-  const account = buyer.user_id ? 'criada' : buyer.email_confirmed === false ? 'e-mail não confirmado' : 'ainda não criada';
+  const account = !buyer.user_id ? 'não existe mais' : buyer.email_confirmed ? 'criada' : 'e-mail não confirmado';
 
   return (
     <div className="rounded-lg border border-border">
@@ -114,7 +114,7 @@ function BuyerRow({ buyer }: { buyer: Buyer }) {
         <div className="border-t border-border p-3 space-y-4 text-sm">
           <div className="space-y-1">
             <p><span className="text-muted-foreground">Liberada em:</span> {formatDateTime(buyer.created_at)}</p>
-            {buyer.order_ref && <p><span className="text-muted-foreground">Pedido:</span> {buyer.order_ref}</p>}
+            <p><span className="text-muted-foreground">Pedido:</span> {buyer.order_ref}</p>
             <p><span className="text-muted-foreground">Conta:</span> {account}</p>
             {buyer.user_id && (
               <>
@@ -205,6 +205,7 @@ export function ProgramBuyersCard() {
   const queryClient = useQueryClient();
   const [email, setEmail] = useState('');
   const [orderRef, setOrderRef] = useState('');
+  const [checking, setChecking] = useState(false);
 
   const { data: buyers = [], isLoading, error } = useQuery({
     queryKey: BUYERS_KEY,
@@ -219,13 +220,18 @@ export function ProgramBuyersCard() {
   const release = useMutation({
     retry: false,
     mutationFn: async () => {
+      // a função cria a conta, se ainda não existir, e liga a compra a ela
       const { error } = await supabase.functions.invoke('admin-release-student', {
         body: { email: email.trim(), order_ref: orderRef.trim() },
       });
-      if (error) throw error;
+      if (error) {
+        const context = (error as { context?: unknown }).context;
+        const body = context instanceof Response ? await context.json().catch((): null => null) : null;
+        throw new Error(body?.error ?? 'Não foi possível confirmar a liberação. Tente de novo com o mesmo e-mail e o mesmo pedido.');
+      }
     },
     onSuccess: () => {
-      toast.success('Compra liberada.');
+      toast.success('Compra liberada. Agora envie a mensagem de primeiro acesso.');
       setEmail('');
       setOrderRef('');
       queryClient.invalidateQueries({ queryKey: BUYERS_KEY });
@@ -246,7 +252,9 @@ export function ProgramBuyersCard() {
               </button>
             </PopoverTrigger>
             <PopoverContent className="text-sm font-normal">
-              Use o e-mail da compra na Kiwify. Os 60 dias só começam a contar quando você aprova o treino.
+              Copie da Kiwify o e-mail e o número do pedido. A conta é criada na liberação, e a compradora cria a senha em
+              "Primeiro acesso". Se o e-mail estiver errado, cancele o acesso e libere de novo com o mesmo pedido. Os 60 dias
+              só começam a contar quando você aprova o treino.
             </PopoverContent>
           </Popover>
         </CardTitle>
@@ -256,7 +264,7 @@ export function ProgramBuyersCard() {
           className="grid gap-2 sm:grid-cols-[1fr_12rem_auto]"
           onSubmit={(event) => {
             event.preventDefault();
-            release.mutate();
+            setChecking(true);
           }}
         >
           <Input
@@ -264,14 +272,31 @@ export function ProgramBuyersCard() {
             placeholder="E-mail da compra" aria-label="E-mail da compra"
           />
           <Input
-            value={orderRef} onChange={(event) => setOrderRef(event.target.value)}
-            placeholder="Pedido (opcional)" aria-label="Número do pedido"
+            required value={orderRef} onChange={(event) => setOrderRef(event.target.value)}
+            placeholder="Número do pedido" aria-label="Número do pedido"
           />
-          <Button type="submit" disabled={!email.trim() || release.isPending}>
+          <Button type="submit" disabled={!email.trim() || !orderRef.trim() || release.isPending}>
             {release.isPending && <Loader2 className="w-4 h-4 mr-2 animate-spin" />}
             Liberar compradora
           </Button>
         </form>
+        <AlertDialog open={checking} onOpenChange={setChecking}>
+          <AlertDialogContent>
+            <AlertDialogHeader>
+              <AlertDialogTitle>O e-mail e o pedido estão iguais aos da Kiwify?</AlertDialogTitle>
+              <AlertDialogDescription asChild>
+                <div className="space-y-1 break-all">
+                  <p>E-mail: <strong className="text-foreground">{email.trim()}</strong></p>
+                  <p>Pedido: <strong className="text-foreground">{orderRef.trim()}</strong></p>
+                </div>
+              </AlertDialogDescription>
+            </AlertDialogHeader>
+            <AlertDialogFooter>
+              <AlertDialogCancel>Voltar</AlertDialogCancel>
+              <AlertDialogAction disabled={release.isPending} onClick={() => release.mutate()}>Liberar</AlertDialogAction>
+            </AlertDialogFooter>
+          </AlertDialogContent>
+        </AlertDialog>
         {isLoading && <Loader2 className="w-5 h-5 animate-spin text-muted-foreground" />}
         {error && <p className="text-sm text-destructive">Erro ao carregar: {programErrorMessage(error)}</p>}
         {!isLoading && !error && buyers.length === 0 && (

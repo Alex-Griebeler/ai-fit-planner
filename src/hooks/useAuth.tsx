@@ -1,15 +1,23 @@
 import { useEffect, useState, createContext, useContext } from 'react';
 import { supabase } from '@/integrations/supabase/client';
-import { normalizeAuthError } from '@/lib/authErrors';
+import { canShowRecoveryError, normalizeAuthError } from '@/lib/authErrors';
 import type { Session, User } from '@supabase/supabase-js';
+
+// O link de senha é lido e apagado do endereço assim que o app carrega, antes de a tela de senha abrir.
+// Este aviso é guardado aqui, desde o início, para um link válido não aparecer como inválido.
+let recoveryUserId: string | null = null;
+supabase.auth.onAuthStateChange((event, session) => {
+  if (event === 'PASSWORD_RECOVERY') recoveryUserId = session?.user.id ?? null;
+  else if (event === 'SIGNED_OUT') recoveryUserId = null;
+});
 
 interface AuthContextType {
   session: Session | null;
   user: User | null;
   loading: boolean;
   signIn: (email: string, password: string) => Promise<{ error: Error | null }>;
-  /** needsConfirmation: a conta foi criada, mas só entra depois de confirmar o e-mail */
-  signUp: (email: string, password: string) => Promise<{ error: Error | null; needsConfirmation: boolean }>;
+  /** true quando esta sessão foi aberta por um link de senha */
+  isPasswordRecovery: boolean;
   signInWithGoogle: () => Promise<{ error: Error | null }>;
   resetPassword: (email: string) => Promise<{ error: Error | null }>;
   updatePassword: (newPassword: string) => Promise<{ error: Error | null }>;
@@ -22,6 +30,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
   const [session, setSession] = useState<Session | null>(null);
   const [user, setUser] = useState<User | null>(null);
   const [loading, setLoading] = useState(true);
+  const [recoveryId, setRecoveryId] = useState<string | null>(recoveryUserId);
 
   useEffect(() => {
     // Set up listener FIRST (before getSession)
@@ -29,9 +38,11 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
       (_event, session) => {
         setSession(session);
         setUser(session?.user ?? null);
+        setRecoveryId(recoveryUserId);
         setLoading(false);
       }
     );
+    setRecoveryId(recoveryUserId); // o aviso pode ter chegado antes desta tela montar
 
     // Then get initial session
     supabase.auth.getSession().then(({ data: { session } }) => {
@@ -48,21 +59,6 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
     return { error: error ? normalizeAuthError(error) : null };
   };
 
-  const signUp = async (email: string, password: string) => {
-    const { data, error } = await supabase.auth.signUp({
-      email,
-      password,
-      options: {
-        emailRedirectTo: `${window.location.origin}/dashboard`,
-      },
-    });
-    // Se o e-mail já tem conta confirmada, o servidor não dá erro nem manda link: devolve um usuário sem identidades.
-    if (!error && !data.session && data.user?.identities?.length === 0) {
-      return { error: normalizeAuthError(new Error('User already registered')), needsConfirmation: false };
-    }
-    return { error: error ? normalizeAuthError(error) : null, needsConfirmation: !error && !data.session };
-  };
-
   const signInWithGoogle = async () => {
     const { error } = await supabase.auth.signInWithOAuth({
       provider: 'google',
@@ -77,7 +73,9 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
     const { error } = await supabase.auth.resetPasswordForEmail(email, {
       redirectTo: `${window.location.origin}/reset-password`,
     });
-    return { error: error ? normalizeAuthError(error) : null };
+    if (!error) return { error: null };
+    const friendly = normalizeAuthError(error);
+    return { error: canShowRecoveryError(error) ? friendly : null };
   };
 
   const updatePassword = async (newPassword: string) => {
@@ -98,7 +96,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
         user,
         loading,
         signIn,
-        signUp,
+        isPasswordRecovery: !!user && user.id === recoveryId,
         signInWithGoogle,
         resetPassword,
         updatePassword,

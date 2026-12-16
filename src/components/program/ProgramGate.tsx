@@ -51,18 +51,12 @@ export function ProgramGate({ children }: { children: ReactNode }) {
 
   switch (status.code) {
     case 'EMAIL_NAO_CONFIRMADO':
-      return (
-        <ProgramScreen title="Confirme o seu e-mail">
-          <p className="text-muted-foreground">Abra o link que enviamos para <strong className="text-foreground">{user?.email}</strong>.</p>
-          {retry}
-        </ProgramScreen>
-      );
     case 'COMPRA_NAO_LIBERADA':
       return (
         <ProgramScreen title="Ainda não encontramos a sua compra">
           <p className="text-muted-foreground">
-            Você entrou com <strong className="text-foreground">{user?.email}</strong>. Use o mesmo e-mail da compra. Se já é
-            esse, escreva para a gente.
+            Você entrou com <strong className="text-foreground">{user?.email}</strong>. Se a sua compra deveria
+            aparecer aqui, escreva para a gente.
           </p>
           {writeUs('Minha compra não apareceu no app')}
           {retry}

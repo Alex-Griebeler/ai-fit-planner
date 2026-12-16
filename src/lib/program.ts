@@ -28,8 +28,8 @@ export interface TermSection {
 }
 
 const MESSAGES: Record<string, string> = {
-  COMPRA_NAO_LIBERADA: 'Não encontramos uma compra liberada para este e-mail.',
-  EMAIL_NAO_CONFIRMADO: 'Confirme o seu e-mail para continuar.',
+  COMPRA_NAO_LIBERADA: 'Não encontramos uma compra liberada para esta conta.',
+  EMAIL_NAO_CONFIRMADO: 'Não encontramos uma compra liberada para esta conta.',
   COMPRA_CANCELADA: 'Esta compra foi cancelada.',
   ACESSO_ENCERRADO: 'O acesso de 60 dias terminou.',
   TERMO_PENDENTE: 'Falta aceitar o termo.',

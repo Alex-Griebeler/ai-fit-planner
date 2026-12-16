@@ -8,67 +8,26 @@ import { useAuth } from '@/hooks/useAuth';
 import { usePasswordValidation } from '@/hooks/usePasswordValidation';
 import { PasswordStrengthIndicator } from '@/components/PasswordStrengthIndicator';
 import { toast } from 'sonner';
-import { supabase } from '@/integrations/supabase/client';
 
 export default function ResetPassword() {
   const navigate = useNavigate();
-  const { updatePassword } = useAuth();
+  const { updatePassword, isPasswordRecovery, loading: authLoading } = useAuth();
   
   const [password, setPassword] = useState('');
   const [confirmPassword, setConfirmPassword] = useState('');
   const [showPassword, setShowPassword] = useState(false);
   const [loading, setLoading] = useState(false);
   const [success, setSuccess] = useState(false);
-  const [validSession, setValidSession] = useState(false);
-  const [checking, setChecking] = useState(true);
-  const [sessionError, setSessionError] = useState<string | null>(null);
+  const [waited, setWaited] = useState(false);
 
   const passwordValidation = usePasswordValidation(password);
 
+  // O aviso de link válido chega logo depois da sessão: espera um instante antes de dizer que é inválido.
   useEffect(() => {
-    // Listen for the PASSWORD_RECOVERY event from the URL hash
-    const { data: { subscription } } = supabase.auth.onAuthStateChange((event, session) => {
-      if (event === 'PASSWORD_RECOVERY' && session) {
-        setValidSession(true);
-        setChecking(false);
-      }
-    });
-
-    const checkSession = async () => {
-      try {
-        const { data: { session }, error } = await supabase.auth.getSession();
-
-        if (error) {
-          console.error('[ResetPassword] Session error:', error.message);
-          setSessionError('Erro ao verificar sessão. Tente novamente.');
-          setChecking(false);
-          return;
-        }
-
-        // Check URL hash for recovery token indicators
-        const hash = window.location.hash;
-        const hasRecoveryToken = hash.includes('type=recovery') || hash.includes('type=magiclink');
-
-        if (session && hasRecoveryToken) {
-          setValidSession(true);
-        } else if (!hasRecoveryToken) {
-          // No recovery token — reject even if a regular session exists
-          setSessionError('Link de recuperação inválido ou expirado.');
-        }
-        // If hasRecoveryToken but no session yet, onAuthStateChange will handle it
-
-        setChecking(false);
-      } catch (err) {
-        console.error('[ResetPassword] Unexpected error:', err);
-        setSessionError('Erro inesperado. Tente novamente.');
-        setChecking(false);
-      }
-    };
-
-    checkSession();
-
-    return () => subscription.unsubscribe();
-  }, []);
+    if (authLoading) return;
+    const timer = setTimeout(() => setWaited(true), 500);
+    return () => clearTimeout(timer);
+  }, [authLoading]);
 
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -92,47 +51,14 @@ export default function ResetPassword() {
         toast.error(error.message);
       } else {
         setSuccess(true);
-        toast.success('Senha alterada com sucesso!');
-        setTimeout(() => navigate('/login'), 2000);
+        setTimeout(() => navigate('/dashboard', { replace: true }), 1500);
       }
     } catch (err) {
-      toast.error('Erro ao alterar senha');
+      toast.error('Não foi possível salvar a senha. Tente de novo.');
     } finally {
       setLoading(false);
     }
   };
-
-  if (checking) {
-    return (
-      <div className="min-h-screen bg-background flex items-center justify-center">
-        <Loader2 className="w-8 h-8 animate-spin text-primary" />
-      </div>
-    );
-  }
-
-  if (!validSession) {
-    return (
-      <div className="min-h-screen bg-background flex flex-col items-center justify-center px-4">
-        <div className="absolute inset-0 gradient-glow opacity-50" />
-        <motion.div
-          initial={{ opacity: 0, y: 20 }}
-          animate={{ opacity: 1, y: 0 }}
-          className="w-full max-w-sm text-center relative"
-        >
-          <div className="w-16 h-16 rounded-2xl gradient-primary flex items-center justify-center mx-auto mb-6">
-            <Dumbbell className="w-8 h-8 text-primary-foreground" />
-          </div>
-          <h1 className="text-xl font-bold mb-4">Link inválido ou expirado</h1>
-          <p className="text-muted-foreground mb-6">
-            {sessionError || 'Este link de recuperação de senha não é mais válido. Por favor, solicite um novo link.'}
-          </p>
-          <Button onClick={() => navigate('/login')} variant="gradient" className="w-full">
-            Voltar ao login
-          </Button>
-        </motion.div>
-      </div>
-    );
-  }
 
   if (success) {
     return (
@@ -150,10 +76,42 @@ export default function ResetPassword() {
           >
             <CheckCircle className="w-16 h-16 text-green-500 mx-auto mb-6" />
           </motion.div>
-          <h1 className="text-xl font-bold mb-2">Senha alterada!</h1>
+          <h1 className="text-xl font-bold mb-2">Senha salva!</h1>
           <p className="text-muted-foreground">
-            Redirecionando para o login...
+            Abrindo o app...
           </p>
+        </motion.div>
+      </div>
+    );
+  }
+
+  if (!isPasswordRecovery && !waited) {
+    return (
+      <div className="min-h-screen bg-background flex items-center justify-center">
+        <Loader2 className="w-8 h-8 animate-spin text-primary" />
+      </div>
+    );
+  }
+
+  if (!isPasswordRecovery) {
+    return (
+      <div className="min-h-screen bg-background flex flex-col items-center justify-center px-4">
+        <div className="absolute inset-0 gradient-glow opacity-50" />
+        <motion.div
+          initial={{ opacity: 0, y: 20 }}
+          animate={{ opacity: 1, y: 0 }}
+          className="w-full max-w-sm text-center relative"
+        >
+          <div className="w-16 h-16 rounded-2xl gradient-primary flex items-center justify-center mx-auto mb-6">
+            <Dumbbell className="w-8 h-8 text-primary-foreground" />
+          </div>
+          <h1 className="text-xl font-bold mb-4">Link inválido ou expirado</h1>
+          <p className="text-muted-foreground mb-6">
+            Cada link funciona uma vez e tem prazo. Peça outro para criar a sua senha.
+          </p>
+          <Button onClick={() => navigate('/login?mode=recuperar')} variant="gradient" className="w-full">
+            Pedir outro link
+          </Button>
         </motion.div>
       </div>
     );
@@ -173,9 +131,9 @@ export default function ResetPassword() {
             <div className="w-16 h-16 rounded-2xl gradient-primary flex items-center justify-center mx-auto mb-4">
               <Dumbbell className="w-8 h-8 text-primary-foreground" />
             </div>
-            <h1 className="text-xl font-bold">Nova senha</h1>
+            <h1 className="text-xl font-bold">Crie a sua senha</h1>
             <p className="text-muted-foreground mt-2">
-              Digite sua nova senha abaixo
+              Você vai usar esta senha para entrar no app.
             </p>
           </div>
 
@@ -184,7 +142,7 @@ export default function ResetPassword() {
               <div className="relative">
                 <Input
                   type={showPassword ? 'text' : 'password'}
-                  placeholder="Nova senha"
+                  placeholder="Senha"
                   value={password}
                   onChange={(e) => setPassword(e.target.value)}
                   className="pr-12"
@@ -214,7 +172,7 @@ export default function ResetPassword() {
             <div>
               <Input
                 type={showPassword ? 'text' : 'password'}
-                placeholder="Confirmar nova senha"
+                placeholder="Confirmar senha"
                 value={confirmPassword}
                 onChange={(e) => setConfirmPassword(e.target.value)}
                 required
@@ -237,7 +195,7 @@ export default function ResetPassword() {
               {loading ? (
                 <Loader2 className="w-5 h-5 animate-spin mr-2" />
               ) : null}
-              Alterar senha
+              Salvar senha
             </Button>
           </form>
         </motion.div>
